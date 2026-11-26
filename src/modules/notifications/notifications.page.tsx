@@ -8,7 +8,9 @@ import { getSession } from "@/lib/auth";
 import { listNotifications } from "@/modules/notifications/models/notifications";
 
 function hintFor(role: string) {
-  if (role === "manager" || role === "reception") return "Mọi thêm, sửa, hủy và duyệt booking đều gửi cho lễ tân và quản lý.";
+  if (role === "manager" || role === "reception" || role === "reception_lead") {
+    return "Mọi thêm, sửa, hủy và duyệt booking đều gửi cho lễ tân, trưởng lễ tân và quản lý.";
+  }
   return null;
 }
 

@@ -23,6 +23,9 @@ export function BookingForm({
   extras = [],
   defaults,
   requiresApproval = false,
+  approvalNote = "Booking chỉ đổi sau khi quản lý duyệt.",
+  directRoom = false,
+  directPrice = false,
   lockMoney = false,
   canEditPrice = false,
 }: {
@@ -47,6 +50,9 @@ export function BookingForm({
   busy?: { roomId: string; checkIn: string; checkOut: string }[];
   extras?: { name: string; qty: number; unitPrice: number; unit: string }[];
   requiresApproval?: boolean;
+  approvalNote?: string;
+  directRoom?: boolean;
+  directPrice?: boolean;
   lockMoney?: boolean;
   canEditPrice?: boolean;
   defaults: {
@@ -236,28 +242,34 @@ export function BookingForm({
   const checkinAmount = switchedToOtaDebt ? 0 : parseMoney(checkinPaid);
   const depositAmount = holdAmount + checkinAmount;
   const due = bookingDue(bookingTotal, depositAmount);
+  const roomChanged = kept.some((line) => (picks[line.saleId] || line.roomId) !== line.roomId);
+  const stayChanged = kept.some((line) => {
+    const stay = stayOf(line.saleId, { checkIn: line.checkIn, checkOut: line.checkOut });
+    const discount = discounts[line.saleId] || { kind: "none", value: "" };
+    return (
+      stay.checkIn !== line.checkIn ||
+      stay.checkOut !== line.checkOut ||
+      (breakfast[line.saleId] !== false) !== (line.breakfast !== false) ||
+      discount.kind !== (line.discountKind || "none") ||
+      parseDiscountValue(discount.kind, discount.value) !== (line.discountValue || 0)
+    );
+  });
+  const priceChanged =
+    commissionKind !== savedCommissionKind ||
+    commissionValue !== savedCommissionValue ||
+    (canEditPrice && ota && parseMoney(otaTotal) !== Math.round(defaults.roomTotal || 0)) ||
+    (canEditPrice && !ota && kept.some((line) => parseMoney(rates[line.saleId]) !== (line.rate || 0)));
   const hasApprovalChange =
     removed.length > 0 ||
     source !== (defaults.source || "walk_in") ||
     otaPaymentMode !== (defaults.otaPaymentMode === "hotel" ? "hotel" : "debt") ||
-    commissionKind !== savedCommissionKind ||
-    commissionValue !== savedCommissionValue ||
     holdAmount !== initialPaid.hold ||
     checkinAmount !== initialPaid.checkin ||
     (holdAmount > 0 && payMethod !== storedMethods.deposit) ||
     (checkinAmount > 0 && checkinPayMethod !== storedMethods.checkin) ||
-    kept.some((line) => {
-      const stay = stayOf(line.saleId, { checkIn: line.checkIn, checkOut: line.checkOut });
-      const discount = discounts[line.saleId] || { kind: "none", value: "" };
-      return (
-        (picks[line.saleId] || line.roomId) !== line.roomId ||
-        stay.checkIn !== line.checkIn ||
-        stay.checkOut !== line.checkOut ||
-        (breakfast[line.saleId] !== false) !== (line.breakfast !== false) ||
-        discount.kind !== (line.discountKind || "none") ||
-        parseDiscountValue(discount.kind, discount.value) !== (line.discountValue || 0)
-      );
-    });
+    stayChanged ||
+    (roomChanged && !directRoom) ||
+    (priceChanged && !directPrice);
   function capFor(roomId: string, fallbackType: string) {
     const room = rooms.find((item) => item.id === roomId);
     const typeName = room?.type || fallbackType;
@@ -567,6 +579,7 @@ export function BookingForm({
       <p className="text-xs text-[#5c6665]">
         Sửa tên, SĐT, số khách, kênh. Đổi sang phòng bất kỳ hạng nào. Ngày, ăn sáng và chiết khấu theo từng phòng.
         {canEditPrice ? " Giá bán theo từng phòng, hoặc tổng bill và hoa hồng với OTA." : ""}
+        {directRoom || directPrice ? " Đổi phòng, giá bán và hoa hồng lưu thẳng." : ""}
         {lines.length > 1 ? " Xóa bớt phòng vẫn giữ các phòng còn lại — muốn hủy hết thì dùng Hủy booking." : ""}
       </p>
       <BookingQuote
@@ -595,7 +608,7 @@ export function BookingForm({
           source={source}
           lines={confirmLines}
           money={confirmMoney}
-          note={requiresApproval && hasApprovalChange ? "Booking chỉ đổi sau khi quản lý duyệt." : undefined}
+          note={requiresApproval && hasApprovalChange ? approvalNote : undefined}
           confirmLabel={confirmLabel}
           onCancel={() => setConfirming(false)}
           onConfirm={confirmSave}

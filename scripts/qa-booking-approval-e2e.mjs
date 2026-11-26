@@ -157,7 +157,7 @@ try {
   await check("APP-A2", "Đổi tiền hiện nút Gửi phê duyệt và chưa áp dụng booking", async () => {
     await requestDeposit(200000);
     await assertText(
-      ["Đã gửi quản lý duyệt. Booking chưa thay đổi.", "Chờ quản lý duyệt", "điều chỉnh tiền đã thu", "Đã đặt cọc 100.000₫"],
+      ["Đã gửi quản lý duyệt. Booking chưa thay đổi.", "Chờ duyệt", "điều chỉnh tiền đã thu", "Đã đặt cọc 100.000₫"],
       ["Đã đặt cọc 200.000₫"],
     );
   });
@@ -165,7 +165,7 @@ try {
   await check("APP-A3", "Quản lý chỉ thấy Chấp nhận/Từ chối và lý do là bắt buộc", async () => {
     await login(managerUser);
     await go(bookingUrl);
-    const pending = page.locator("article").filter({ hasText: "Chờ quản lý duyệt" }).first();
+    const pending = page.locator("article").filter({ hasText: "Chờ duyệt" }).first();
     await pending.waitFor({ timeout: 15000 });
     const actions = await pending
       .getByRole("button")
@@ -205,7 +205,7 @@ try {
     await go(bookingUrl);
     await requestDeposit(300000);
     await assertText(
-      ["Đã gửi quản lý duyệt. Booking chưa thay đổi.", "Chờ quản lý duyệt", "Đã đặt cọc 100.000₫"],
+      ["Đã gửi quản lý duyệt. Booking chưa thay đổi.", "Chờ duyệt", "Đã đặt cọc 100.000₫"],
       ["Đã đặt cọc 300.000₫"],
     );
   });
@@ -213,7 +213,7 @@ try {
   await check("APP-A6", "Quản lý chấp nhận đề nghị", async () => {
     await login(managerUser);
     await go(bookingUrl);
-    const pending = page.locator("article").filter({ hasText: "Chờ quản lý duyệt" }).first();
+    const pending = page.locator("article").filter({ hasText: "Chờ duyệt" }).first();
     await Promise.all([
       page.waitForURL(/approval=approved/, { timeout: 30000 }),
       pending.getByRole("button", { name: "Chấp nhận", exact: true }).click(),
@@ -221,7 +221,7 @@ try {
     await ready();
     await assertText(
       ["Đã duyệt và áp dụng thay đổi vào booking.", "Đã duyệt", "Đã đặt cọc 300.000₫", "Gửi duyệt", "Từ chối", rejectReason],
-      ["Chờ quản lý duyệt", "Đã đặt cọc 100.000₫"],
+      ["Chờ duyệt", "Đã đặt cọc 100.000₫"],
     );
   });
 
@@ -245,13 +245,13 @@ try {
       page.getByRole("button", { name: "Gửi phê duyệt", exact: true }).click(),
     ]);
     await ready();
-    await assertText(["sửa thu check-in", "Đã đặt cọc 300.000₫", "Chờ quản lý duyệt"], ["Thu đủ khi check-in 50.000₫"]);
+    await assertText(["sửa thu check-in", "Đã đặt cọc 300.000₫", "Chờ duyệt"], ["Thu đủ khi check-in 50.000₫"]);
   });
 
   await check("APP-A10", "Quản lý duyệt thu check-in; đặt cọc giữ nguyên", async () => {
     await login(managerUser);
     await go(bookingUrl);
-    const pending = page.locator("article").filter({ hasText: "Chờ quản lý duyệt" }).first();
+    const pending = page.locator("article").filter({ hasText: "Chờ duyệt" }).first();
     await pending.waitFor({ timeout: 15000 });
     if (!(await pending.innerText()).includes("sửa thu check-in")) {
       throw new Error("Phiếu duyệt không ghi sửa thu check-in");

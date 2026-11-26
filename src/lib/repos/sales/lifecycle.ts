@@ -367,7 +367,7 @@ export async function checkoutRoomSale(user: SessionUser, id: string, opts?: { s
 }
 
 export async function reopenRoomSale(user: SessionUser, id: string) {
-  if (!can(user.role, "approveBookingChange")) throw new Error("Chỉ quản lý mới mở lại phòng đã trả");
+  if (user.role !== "manager") throw new Error("Chỉ quản lý mới mở lại phòng đã trả");
   const db = await getDb();
   const before = (await db.select().from(t.roomSales).where(eq(t.roomSales.id, id)).limit(1))[0];
   if (!before) throw new Error("Không tìm thấy chỗ bán");

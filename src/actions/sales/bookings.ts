@@ -286,7 +286,7 @@ export async function updateBookingAction(formData: FormData) {
   const user = await requireSales();
   const bookingId = String(formData.get("bookingId") || "");
   const back = `/sales/bookings/${bookingId}`;
-  const editPrice = can(user.role, "manageRates");
+  const editPrice = can(user.role, "editBookingPrice");
   const assignments = formData.getAll("saleId").map((saleId) => ({
     saleId: String(saleId),
     roomId: String(formData.get(`room-${saleId}`) || ""),

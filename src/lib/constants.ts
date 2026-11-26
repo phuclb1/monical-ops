@@ -19,6 +19,7 @@ export const CHECK_OUT_TIME = "12:00";
 
 export const ROLE_LABEL: Record<Role, string> = {
   reception: "Lễ tân",
+  reception_lead: "Trưởng lễ tân",
   hk: "Buồng phòng",
   kitchen: "Bếp",
   utility: "Tạp vụ",
@@ -29,6 +30,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 
 export const ROLE_DEPT: Record<Role, DepartmentCode> = {
   reception: "reception",
+  reception_lead: "reception",
   hk: "hk",
   kitchen: "kitchen",
   utility: "utility",

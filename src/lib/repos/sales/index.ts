@@ -44,6 +44,7 @@ export { listSaleExtraTypes, setSaleExtraTypeRates, addBookingExtra, removeBooki
 export {
   approveBookingChange,
   bookingChangeRequiresApproval,
+  bookingUpdateNeedsRequest,
   listBookingChangeRequests,
   listPendingBookingChanges,
   rejectBookingChange,

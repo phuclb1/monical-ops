@@ -1,4 +1,4 @@
-import { addDaysVN, addMonthsVN, datesUntil, periodWindow, todayVN, type PeriodGrain } from "./datetime";
+import { addDaysVN, addMonthsVN, datesUntil, formatDateNumeric, periodWindow, todayVN, type PeriodGrain } from "./datetime";
 import { matchesSearchText } from "./search-text";
 import {
   bookingDisplayCode,
@@ -7,6 +7,7 @@ import {
   commissionAmount,
   isOtaDebt,
   isOtaSource,
+  nightsBetween,
   parsePaymentMethod,
   refundParts,
   refundReasonLabel,
@@ -786,4 +787,131 @@ export function ownerGuestReport<T extends GuestRow>(bookings: T[], from: string
     bookings: guests.length,
     bySource: [...bySource.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
   };
+}
+
+const MAX_OTA_RANGE_DAYS = 366;
+
+function inclusiveDays(from: string, toInclusive: string) {
+  const start = Date.parse(`${from}T12:00:00+07:00`);
+  const end = Date.parse(`${toInclusive}T12:00:00+07:00`);
+  return Math.round((end - start) / 86_400_000) + 1;
+}
+
+export type OtaReportQuery = {
+  mode: "period" | "range";
+  grain: ReportGrain;
+  date: string;
+  from: string;
+  to: string;
+  toInclusive: string;
+  source: string;
+  error: string;
+};
+
+export function parseOtaReportQuery(
+  input: { grain?: string | null; date?: string | null; from?: string | null; to?: string | null; source?: string | null },
+  today = todayVN(),
+): OtaReportQuery {
+  const period = parsePeriodQuery(input.grain || undefined, input.date || undefined, today);
+  const source = input.source && isOtaSource(input.source) ? input.source : "";
+  const periodQuery = (): OtaReportQuery => ({
+    mode: "period",
+    grain: period.grain,
+    date: period.date,
+    from: period.window.from,
+    to: period.window.to,
+    toInclusive: addDaysVN(period.window.to, -1),
+    source,
+    error: "",
+  });
+  const from = parseIsoDate(input.from);
+  const toInclusive = parseIsoDate(input.to);
+  if (!from && !toInclusive) return periodQuery();
+  if (!from || !toInclusive) return { ...periodQuery(), error: "Chọn đủ ngày bắt đầu và ngày kết thúc" };
+  if (from > toInclusive) return { ...periodQuery(), error: "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc" };
+  if (inclusiveDays(from, toInclusive) > MAX_OTA_RANGE_DAYS) return { ...periodQuery(), error: "Kỳ đối chiếu tối đa 366 ngày" };
+  return {
+    mode: "range",
+    grain: period.grain,
+    date: period.date,
+    from,
+    to: addDaysVN(toInclusive, 1),
+    toInclusive,
+    source,
+    error: "",
+  };
+}
+
+type OtaBooking = BookingMoney & {
+  id?: string;
+  guestName?: string;
+  pmsCode?: string | null;
+  roomLabel?: string;
+  nights?: number;
+  source: string;
+};
+
+export type OtaRevenueLine = {
+  id: string;
+  guestName: string;
+  code: string;
+  source: string;
+  roomLabel: string;
+  checkIn: string;
+  checkOut: string;
+  nights: number;
+  status: string;
+  gross: number;
+  commission: number;
+  net: number;
+  receivable: number;
+  guestDue: number;
+  kind: CashFlowKind;
+};
+
+export function otaRevenueReport<T extends OtaBooking>(bookings: T[], from: string, to: string, source = "") {
+  const matched = bookings.filter((row) => isOtaSource(row.source) && (!source || row.source === source));
+  const report = roomRevenueReport(matched, from, to);
+  const lines = report.booked
+    .map((row) => {
+      const flow = cashFlowOf(row);
+      const id = row.id || `${row.guestName || "booking"}-${row.checkIn}`;
+      const commission = flow.withheld + flow.payable;
+      return {
+        id,
+        guestName: row.guestName || "—",
+        code: bookingDisplayCode({ id, pmsCode: row.pmsCode }),
+        source: row.source,
+        roomLabel: row.roomLabel?.trim() || "—",
+        checkIn: row.checkIn,
+        checkOut: row.checkOut,
+        nights: row.nights || Math.max(0, nightsBetween(row.checkIn, row.checkOut)),
+        status: row.status,
+        gross: flow.gross,
+        commission,
+        net: Math.max(0, flow.gross - commission),
+        receivable: flow.receivable,
+        guestDue: flow.guestDue,
+        kind: flow.kind,
+      };
+    })
+    .sort((a, b) => a.checkIn.localeCompare(b.checkIn) || a.guestName.localeCompare(b.guestName) || a.code.localeCompare(b.code));
+  const bySource = new Map<string, { count: number; gross: number }>();
+  for (const line of lines) {
+    const current = bySource.get(line.source) || { count: 0, gross: 0 };
+    current.count += 1;
+    current.gross += line.gross;
+    bySource.set(line.source, current);
+  }
+  return {
+    lines,
+    pnl: report.pnl,
+    recognizedCount: report.recognized.length,
+    bySource: [...bySource.entries()].sort((a, b) => b[1].gross - a[1].gross || a[0].localeCompare(b[0])),
+  };
+}
+
+export function formatOtaRangeLabel(query: Pick<OtaReportQuery, "mode" | "grain" | "from" | "toInclusive">) {
+  if (query.mode === "range") return `${formatDateNumeric(query.from)} → ${formatDateNumeric(query.toInclusive)}`;
+  return "";
 }

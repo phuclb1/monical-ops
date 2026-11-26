@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { approveBookingChangeAction, rejectBookingChangeAction } from "@/actions/sales";
 import { formatAuditWhen } from "@/lib/audit-view";
-import type { Role } from "@/lib/types";
 import { PendingSubmit } from "@/components/pending-submit";
 import { Btn, Card, Chip, Field } from "@/components/ui";
 
@@ -20,6 +19,7 @@ type ApprovalRow = {
   summary: string;
   requestedAt: string;
   requestedByName: string;
+  canApprove?: boolean;
   reviewedAt: string | null;
   reviewedByName: string | null;
   reviewNote: string | null;
@@ -27,19 +27,13 @@ type ApprovalRow = {
 };
 
 const STATUS = {
-  pending: { label: "Chờ quản lý duyệt", tone: "warn" },
+  pending: { label: "Chờ duyệt", tone: "warn" },
   approved: { label: "Đã duyệt", tone: "ok" },
   rejected: { label: "Đã từ chối", tone: "danger" },
   conflicted: { label: "Không thể áp dụng", tone: "danger" },
 } as const;
 
-export function BookingApprovals({
-  rows,
-  role,
-}: {
-  rows: ApprovalRow[];
-  role: Role;
-}) {
+export function BookingApprovals({ rows }: { rows: ApprovalRow[] }) {
   const [rejecting, setRejecting] = useState<ApprovalRow | null>(null);
   if (!rows.length) return null;
   return (
@@ -88,7 +82,7 @@ export function BookingApprovals({
                     {row.reviewNote ? ` · Lý do: ${row.reviewNote}` : ""}
                   </p>
                 ) : null}
-                {row.status === "pending" && role === "manager" ? (
+                {row.status === "pending" && row.canApprove ? (
                   <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line pt-3">
                     <form action={approveBookingChangeAction}>
                       <input type="hidden" name="requestId" value={row.id} />

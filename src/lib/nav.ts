@@ -120,6 +120,7 @@ export function sidebarNav(role: Role): SidebarModel {
   const manage = [
     { href: "/control", label: "Kiểm soát", show: can(role, "viewControl") },
     { href: "/reports", label: "Báo cáo", show: can(role, "viewReports") },
+    { href: "/reports/ota", label: "Doanh thu OTA", show: can(role, "exportOtaRevenue") && !can(role, "viewSalesRevenue") },
     { href: "/reports/ledger", label: "Sổ cái", show: can(role, "viewLedger") },
     { href: "/expenses", label: "Chi phí", show: can(role, "manageExpenses") },
   ]
@@ -131,7 +132,7 @@ export function sidebarNav(role: Role): SidebarModel {
     { href: "/sales/extras", label: "Dịch vụ kèm", show: can(role, "manageRates") },
     { href: "/kitchen", label: "Bếp / ăn sáng", show: can(role, "viewKitchen") },
     { href: "/audit", label: "Nhật ký", show: can(role, "viewAudit") },
-    { href: "/notifications", label: "Thông báo", show: role === "manager" || role === "reception" || role === "kitchen" },
+    { href: "/notifications", label: "Thông báo", show: role === "manager" || role === "reception" || role === "reception_lead" || role === "kitchen" },
   ]
     .filter((item) => item.show)
     .map(({ href, label }) => ({ href, label }));

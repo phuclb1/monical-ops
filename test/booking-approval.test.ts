@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bookingChangeRequiresApproval } from "../src/lib/repos/sales/approval";
+import { bookingChangeRequiresApproval, bookingUpdateNeedsRequest } from "../src/lib/repos/sales/approval";
 
 const booking = {
   source: "walk_in",
@@ -141,5 +141,44 @@ test("date, money, room, breakfast and discount edits require approval", () => {
       checkinPaid: 50_000,
     }),
     true,
+  );
+});
+
+test("trưởng lễ tân áp dụng đổi phòng và giá, vẫn chờ duyệt khi đụng ngày hoặc tiền", () => {
+  const base = {
+    saleId: "sale-1",
+    roomId: "room-101",
+    checkIn: "2026-09-25",
+    checkOut: "2026-09-27",
+    breakfast: true,
+    discountKind: "none",
+    discountValue: 0,
+  };
+  const moved = { assignments: [{ ...base, roomId: "room-202" }] };
+  assert.equal(bookingUpdateNeedsRequest("reception", booking, moved), true);
+  assert.equal(bookingUpdateNeedsRequest("reception_lead", booking, moved), false);
+  assert.equal(bookingUpdateNeedsRequest("manager", booking, { assignments: [{ ...base, checkOut: "2026-09-28" }] }), false);
+  assert.equal(bookingUpdateNeedsRequest("reception_lead", booking, { assignments: [{ ...base, checkOut: "2026-09-28" }] }), true);
+  assert.equal(
+    bookingUpdateNeedsRequest("reception_lead", booking, { assignments: [{ ...base, roomId: "room-202", checkOut: "2026-09-28" }] }),
+    true,
+  );
+  const priced = {
+    ...booking,
+    source: "agoda",
+    roomTotal: 1_000_000,
+    otaCommissionKind: "percent",
+    otaCommissionValue: 15,
+  } as typeof booking;
+  assert.equal(bookingUpdateNeedsRequest("reception", priced, { assignments: [base], otaTotal: 900_000 }), true);
+  assert.equal(bookingUpdateNeedsRequest("reception_lead", priced, { assignments: [base], otaTotal: 900_000 }), false);
+  assert.equal(bookingUpdateNeedsRequest("reception_lead", priced, { assignments: [base], otaTotal: 900_000, deposit: 200_000 }), true);
+  assert.equal(
+    bookingUpdateNeedsRequest("reception", priced, { assignments: [base], otaCommissionKind: "amount", otaCommissionValue: 200_000 }),
+    true,
+  );
+  assert.equal(
+    bookingUpdateNeedsRequest("reception_lead", priced, { assignments: [base], otaCommissionKind: "amount", otaCommissionValue: 200_000 }),
+    false,
   );
 });

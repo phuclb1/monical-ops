@@ -2,14 +2,14 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import * as t from "@/db/schema";
 import { nid, nowISO } from "../../datetime";
-import { can } from "../../permissions";
+import { can, canReviewBookingRequest } from "../../permissions";
 import { bookingPayMethods, collectedSplit, parsePaymentMethod } from "../../sales";
-import type { SessionUser } from "../../types";
+import type { Role, SessionUser } from "../../types";
 import { notifyBookingChange } from "./notify";
 import { approvalChanges } from "../../booking-approval-diff";
 import { audit } from "../audit";
 import { listRooms } from "../rooms";
-import { listUsers } from "../users";
+import { getUser, listUsers } from "../users";
 import { type BookingUpdateInput, updateBooking } from "./booking";
 import { addRoomsToBooking } from "./create";
 import { type SaleExtraDraft, addBookingExtra, removeBookingExtra } from "./extras";
@@ -99,39 +99,59 @@ function payMethodChange(booking: Parameters<typeof bookingPayMethods>[0] & { de
   };
 }
 
-export function bookingChangeRequiresApproval(
-  booking: Pick<
-    BookingView,
-    "source" | "otaPaymentMode" | "otaCommissionKind" | "otaCommissionValue" | "deposit" | "checkinPaid" | "checkinMethod" | "cashPaid" | "transferPaid" | "companyPaid" | "rooms"
-  >,
-  data: BookingUpdateInput,
-) {
-  if (data.source !== undefined && data.source !== booking.source) return true;
-  if (data.otaPaymentMode !== undefined && data.otaPaymentMode !== booking.otaPaymentMode) return true;
-  if (data.otaCommissionKind !== undefined && data.otaCommissionKind !== (booking.otaCommissionKind === "amount" ? "amount" : "percent")) return true;
-  if (data.otaCommissionValue !== undefined && data.otaCommissionValue !== (booking.otaCommissionValue || 0)) return true;
+type ApprovalBooking = Pick<
+  BookingView,
+  "source" | "otaPaymentMode" | "otaCommissionKind" | "otaCommissionValue" | "deposit" | "checkinPaid" | "checkinMethod" | "cashPaid" | "transferPaid" | "companyPaid" | "rooms" | "roomTotal"
+>;
+
+export function bookingChangeFlags(booking: ApprovalBooking, data: BookingUpdateInput) {
+  let room = false;
+  let price = false;
+  let other = false;
+  if (data.source !== undefined && data.source !== booking.source) other = true;
+  if (data.otaPaymentMode !== undefined && data.otaPaymentMode !== booking.otaPaymentMode) other = true;
+  if (data.otaCommissionKind !== undefined && data.otaCommissionKind !== (booking.otaCommissionKind === "amount" ? "amount" : "percent")) price = true;
+  if (data.otaCommissionValue !== undefined && data.otaCommissionValue !== (booking.otaCommissionValue || 0)) price = true;
+  if (data.otaTotal !== undefined && Math.round(data.otaTotal) !== Math.round(booking.roomTotal || 0)) price = true;
   const paid = collectedSplit(booking.deposit, booking.checkinPaid);
-  if (data.deposit !== undefined && data.deposit !== paid.hold) return true;
-  if (data.checkinPaid !== undefined && data.checkinPaid !== paid.checkin) return true;
+  if (data.deposit !== undefined && data.deposit !== paid.hold) other = true;
+  if (data.checkinPaid !== undefined && data.checkinPaid !== paid.checkin) other = true;
   const methods = payMethodChange(booking, data);
-  if (methods.deposit || methods.checkin) return true;
-  if (data.cashPaid !== undefined && data.cashPaid !== booking.cashPaid) return true;
-  if (data.transferPaid !== undefined && data.transferPaid !== booking.transferPaid) return true;
-  if (data.companyPaid !== undefined && data.companyPaid !== booking.companyPaid) return true;
+  if (methods.deposit || methods.checkin) other = true;
+  if (data.cashPaid !== undefined && data.cashPaid !== booking.cashPaid) other = true;
+  if (data.transferPaid !== undefined && data.transferPaid !== booking.transferPaid) other = true;
+  if (data.companyPaid !== undefined && data.companyPaid !== booking.companyPaid) other = true;
   const roomById = new Map(booking.rooms.map((row) => [row.id, row]));
-  if ((data.removedSaleIds || []).some((id) => roomById.has(id))) return true;
-  return data.assignments.some((assignment) => {
+  if ((data.removedSaleIds || []).some((id) => roomById.has(id))) other = true;
+  for (const assignment of data.assignments) {
     const current = roomById.get(assignment.saleId);
-    if (!current) return true;
-    return (
-      assignment.roomId !== current.roomId ||
-      (assignment.checkIn !== undefined && assignment.checkIn !== current.checkIn) ||
-      (assignment.checkOut !== undefined && assignment.checkOut !== current.checkOut) ||
-      (assignment.breakfast !== undefined && assignment.breakfast !== current.breakfast) ||
-      (assignment.discountKind !== undefined && assignment.discountKind !== current.discountKind) ||
-      (assignment.discountValue !== undefined && assignment.discountValue !== current.discountValue)
-    );
-  });
+    if (!current) {
+      other = true;
+      continue;
+    }
+    if (assignment.roomId !== current.roomId) room = true;
+    if (assignment.checkIn !== undefined && assignment.checkIn !== current.checkIn) other = true;
+    if (assignment.checkOut !== undefined && assignment.checkOut !== current.checkOut) other = true;
+    if (assignment.breakfast !== undefined && assignment.breakfast !== current.breakfast) other = true;
+    if (assignment.discountKind !== undefined && assignment.discountKind !== current.discountKind) other = true;
+    if (assignment.discountValue !== undefined && assignment.discountValue !== current.discountValue) other = true;
+    if (assignment.rate !== undefined && Math.round(assignment.rate) !== Math.round(current.rate || 0)) price = true;
+  }
+  return { room, price, other };
+}
+
+export function bookingChangeRequiresApproval(booking: ApprovalBooking, data: BookingUpdateInput) {
+  const flags = bookingChangeFlags(booking, data);
+  return flags.room || flags.price || flags.other;
+}
+
+export function bookingUpdateNeedsRequest(role: Role, booking: ApprovalBooking, data: BookingUpdateInput) {
+  if (role === "manager") return false;
+  const flags = bookingChangeFlags(booking, data);
+  if (flags.other) return true;
+  if (flags.room && !can(role, "reassignBookingRoom")) return true;
+  if (flags.price && !can(role, "editBookingPrice")) return true;
+  return false;
 }
 
 function updateSummary(booking: BookingView, data: BookingUpdateInput) {
@@ -216,7 +236,7 @@ async function createRequest(
 export async function submitBookingUpdate(user: SessionUser, bookingId: string, data: BookingUpdateInput) {
   const booking = await getBooking(bookingId);
   if (!booking) throw new Error("Không tìm thấy booking");
-  if (user.role === "manager" || !bookingChangeRequiresApproval(booking, data)) {
+  if (!bookingUpdateNeedsRequest(user.role, booking, data)) {
     await updateBooking(user, bookingId, data);
     return { mode: "applied" as const, bookingId: booking.id };
   }
@@ -230,13 +250,18 @@ export async function submitGanttMove(
   user: SessionUser,
   data: { saleId: string; roomId: string; checkIn: string; checkOut: string },
 ) {
-  if (user.role === "manager") {
+  const booking = await getBooking(data.saleId);
+  if (!booking) throw new Error("Không tìm thấy booking");
+  const sale = booking.rooms.find((row) => row.id === data.saleId);
+  if (!sale) throw new Error("Không tìm thấy chỗ bán");
+  const datesChanged = data.checkIn !== sale.checkIn || data.checkOut !== sale.checkOut;
+  const roomChanged = data.roomId !== sale.roomId;
+  const roomOnly = !datesChanged && (!roomChanged || can(user.role, "reassignBookingRoom"));
+  if (user.role === "manager" || roomOnly) {
     const bookingId = await moveGanttSale(user, data);
     return { mode: "applied" as const, bookingId };
   }
-  const booking = await getBooking(data.saleId);
-  if (!booking) throw new Error("Không tìm thấy booking");
-  return createRequest(user, booking, "move_room", "đổi phòng hoặc ngày ở trên sơ đồ", {
+  return createRequest(user, booking, "move_room", datesChanged ? "đổi ngày ở trên sơ đồ" : "đổi phòng trên sơ đồ", {
     kind: "move_room",
     data,
   });
@@ -314,8 +339,16 @@ async function markConflict(
   });
 }
 
+async function assertCanReviewRequest(user: SessionUser, requestedBy: string) {
+  if (!can(user.role, "approveBookingChange")) throw new Error("Không có quyền duyệt sửa booking");
+  const requester = await getUser(requestedBy);
+  if (!canReviewBookingRequest(user.role, requester?.role || "")) {
+    throw new Error("Trưởng lễ tân chỉ duyệt đề nghị của lễ tân");
+  }
+}
+
 export async function approveBookingChange(user: SessionUser, requestId: string) {
-  if (!can(user.role, "approveBookingChange")) throw new Error("Chỉ quản lý duyệt sửa booking");
+  if (!can(user.role, "approveBookingChange")) throw new Error("Không có quyền duyệt sửa booking");
   const db = await getDb();
   const request = (
     await db
@@ -326,6 +359,7 @@ export async function approveBookingChange(user: SessionUser, requestId: string)
   )[0];
   if (!request) throw new Error("Không tìm thấy đề nghị");
   if (request.status !== "pending") throw new Error("Đề nghị này đã được xử lý");
+  await assertCanReviewRequest(user, request.requestedBy);
   const booking = await getBooking(request.bookingId);
   if (!booking) throw new Error("Không tìm thấy booking");
   if (!same(snapshotBooking(booking), JSON.parse(request.beforeJson))) {
@@ -369,7 +403,7 @@ export async function approveBookingChange(user: SessionUser, requestId: string)
 }
 
 export async function rejectBookingChange(user: SessionUser, requestId: string, note: string) {
-  if (!can(user.role, "approveBookingChange")) throw new Error("Chỉ quản lý duyệt sửa booking");
+  if (!can(user.role, "approveBookingChange")) throw new Error("Không có quyền duyệt sửa booking");
   const reason = note.trim();
   if (!reason) throw new Error("Nhập lý do từ chối");
   const db = await getDb();
@@ -382,6 +416,7 @@ export async function rejectBookingChange(user: SessionUser, requestId: string, 
   )[0];
   if (!request) throw new Error("Không tìm thấy đề nghị");
   if (request.status !== "pending") throw new Error("Đề nghị này đã được xử lý");
+  await assertCanReviewRequest(user, request.requestedBy);
   const reviewedAt = nowISO();
   await db
     .update(t.bookingChangeRequests)
@@ -424,6 +459,7 @@ export async function listBookingChangeRequests(bookingId: string) {
   return rows.map((row) => ({
     ...row,
     requestedByName: names.get(row.requestedBy) || row.requestedBy,
+    requestedByRole: users.find((person) => person.id === row.requestedBy)?.role || "",
     reviewedByName: row.reviewedBy ? names.get(row.reviewedBy) || row.reviewedBy : null,
     changes: approvalChanges(row.beforeJson, row.payloadJson, roomNumbers),
   }));

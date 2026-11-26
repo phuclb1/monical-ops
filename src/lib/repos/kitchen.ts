@@ -47,4 +47,5 @@ export async function confirmBreakfast(user: SessionUser, date: string) {
   if (!row) throw new Error("Chưa có số ăn sáng");
   await db.update(t.breakfasts).set({ confirmedBy: user.id, confirmedAt: nowISO(), updatedAt: nowISO() }).where(eq(t.breakfasts.id, row.id));
   await notify({ role: "reception", title: "Bếp đã nhận số", body: `${user.fullName} xác nhận ăn sáng ${date}`, link: "/kitchen" });
+  await notify({ role: "reception_lead", title: "Bếp đã nhận số", body: `${user.fullName} xác nhận ăn sáng ${date}`, link: "/kitchen" });
 }

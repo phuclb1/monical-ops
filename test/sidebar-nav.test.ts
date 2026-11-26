@@ -25,6 +25,14 @@ test("lễ tân thấy sơ đồ và đặt phòng, không thấy hạng phòng 
   assert.ok(labels("reception", "Điều hành").includes("Bếp / ăn sáng"));
 });
 
+test("trưởng lễ tân thấy doanh thu OTA, không thấy báo cáo tổng", () => {
+  assert.equal(homePath("reception_lead"), "/sales/bookings");
+  assert.deepEqual(labels("reception_lead", "Phòng"), ["Sơ đồ phòng", "Đặt phòng"]);
+  assert.deepEqual(labels("reception_lead", "Quản lý"), ["Doanh thu OTA"]);
+  assert.equal(labels("reception_lead", "Điều hành").includes("Nhật ký"), false);
+  assert.deepEqual(sidebarNav("reception_lead").footer, []);
+});
+
 test("bếp có nav riêng, lễ tân về đặt phòng", () => {
   assert.equal(homePath("kitchen"), "/kitchen");
   assert.equal(homePath("reception"), "/sales/bookings");

@@ -1,7 +1,7 @@
 import { notify } from "@/modules/notifications/models/notifications";
 import type { SessionUser } from "../../types";
 
-const BOOKING_NOTIFY_ROLES = ["manager", "reception"] as const;
+const BOOKING_NOTIFY_ROLES = ["manager", "reception", "reception_lead"] as const;
 
 export async function notifyBookingChange(input: {
   actor: SessionUser;

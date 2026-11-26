@@ -188,6 +188,12 @@ export async function updateRoom(user: SessionUser, id: string, patch: Partial<{
       body: `${user.fullName} chuyển phòng sang sẵn sàng nhận khách`,
       link: "/sales",
     });
+    await notify({
+      role: "reception_lead",
+      title: `P.${before.number} đã INS`,
+      body: `${user.fullName} chuyển phòng sang sẵn sàng nhận khách`,
+      link: "/sales",
+    });
   }
   if (patch.opsStatus === "ooo") {
     await notify({

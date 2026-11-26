@@ -1,0 +1,72 @@
+{
+  "runId": "LEAD-20261125-3",
+  "date": "2026-11-25T05:07:54.778Z",
+  "commit": "9fb32bd-dirty",
+  "env": "http://localhost:3002",
+  "guest": "E2E Truong D-20261125-3",
+  "room": "406",
+  "nextRoom": "101",
+  "nextCheckOut": "2026-11-27",
+  "pass": 8,
+  "fail": 0,
+  "total": 8,
+  "passRate": "100%",
+  "results": [
+    {
+      "id": "LEAD-1",
+      "title": "Quản lý tạo hoặc mở tài khoản Trưởng lễ tân",
+      "result": "pass",
+      "evidence": "qa/evidence/LEAD-20261125-3/LEAD-1.png",
+      "note": ""
+    },
+    {
+      "id": "LEAD-2",
+      "title": "Trưởng lễ tân vào doanh thu OTA và xuất Excel, không vào báo cáo tổng",
+      "result": "pass",
+      "evidence": "qa/evidence/LEAD-20261125-3/LEAD-2.png",
+      "note": ""
+    },
+    {
+      "id": "LEAD-3",
+      "title": "Lễ tân không vào doanh thu OTA",
+      "result": "pass",
+      "evidence": "qa/evidence/LEAD-20261125-3/LEAD-3.png",
+      "note": ""
+    },
+    {
+      "id": "LEAD-4",
+      "title": "Lễ tân tạo booking và gửi đổi ngày để duyệt",
+      "result": "pass",
+      "evidence": "qa/evidence/LEAD-20261125-3/LEAD-4.png",
+      "note": ""
+    },
+    {
+      "id": "LEAD-5",
+      "title": "Trưởng lễ tân duyệt đề nghị của lễ tân và ngày được áp dụng",
+      "result": "pass",
+      "evidence": "qa/evidence/LEAD-20261125-3/LEAD-5.png",
+      "note": ""
+    },
+    {
+      "id": "LEAD-6",
+      "title": "Trưởng lễ tân đổi phòng thì lưu thẳng, không gửi duyệt",
+      "result": "pass",
+      "evidence": "qa/evidence/LEAD-20261125-3/LEAD-6.png",
+      "note": ""
+    },
+    {
+      "id": "LEAD-7",
+      "title": "Trưởng lễ tân không tự duyệt đổi ngày của mình và không hủy booking",
+      "result": "pass",
+      "evidence": "qa/evidence/LEAD-20261125-3/LEAD-7.png",
+      "note": ""
+    },
+    {
+      "id": "LEAD-8",
+      "title": "Quản lý từ chối đề nghị ngày và hủy booking kiểm thử",
+      "result": "pass",
+      "evidence": "qa/evidence/LEAD-20261125-3/LEAD-8.png",
+      "note": ""
+    }
+  ]
+}

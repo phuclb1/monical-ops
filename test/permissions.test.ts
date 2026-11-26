@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { can } from "../src/lib/permissions";
+import { can, canReviewBookingRequest } from "../src/lib/permissions";
 
 test("chỉ quản lý nhập được chi phí", () => {
   assert.equal(can("manager", "manageExpenses"), true);
@@ -25,6 +25,30 @@ test("lễ tân được vận hành booking nhưng không được xem doanh th
   assert.equal(can("reception", "manageSales"), true);
   assert.equal(can("reception", "viewSalesRevenue"), false);
   assert.equal(can("manager", "viewSalesRevenue"), true);
+});
+
+test("trưởng lễ tân xuất doanh thu OTA, đổi phòng và sửa giá booking", () => {
+  assert.equal(can("reception_lead", "manageSales"), true);
+  assert.equal(can("reception_lead", "viewGuestPii"), true);
+  assert.equal(can("reception_lead", "exportOtaRevenue"), true);
+  assert.equal(can("reception_lead", "reassignBookingRoom"), true);
+  assert.equal(can("reception_lead", "editBookingPrice"), true);
+  assert.equal(can("reception_lead", "viewSalesRevenue"), false);
+  assert.equal(can("reception_lead", "manageRates"), false);
+  assert.equal(can("reception_lead", "cancelBooking"), false);
+  assert.equal(can("reception_lead", "editBookingDeposit"), false);
+  assert.equal(can("reception_lead", "approveBookingChange"), true);
+  assert.equal(canReviewBookingRequest("reception_lead", "reception"), true);
+  assert.equal(canReviewBookingRequest("reception_lead", "reception_lead"), false);
+  assert.equal(canReviewBookingRequest("reception_lead", "manager"), false);
+  assert.equal(canReviewBookingRequest("manager", "reception_lead"), true);
+  assert.equal(canReviewBookingRequest("reception", "reception"), false);
+  assert.equal(can("reception_lead", "manageRooms"), false);
+  assert.equal(can("reception", "exportOtaRevenue"), false);
+  assert.equal(can("reception", "reassignBookingRoom"), false);
+  assert.equal(can("reception", "editBookingPrice"), false);
+  assert.equal(can("manager", "exportOtaRevenue"), true);
+  assert.equal(can("manager", "editBookingPrice"), true);
 });
 
 test("chỉ quản lý xem và xử lý trang kiểm soát", () => {

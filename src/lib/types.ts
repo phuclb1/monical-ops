@@ -1,5 +1,6 @@
 export const ROLES = [
   "reception",
+  "reception_lead",
   "hk",
   "kitchen",
   "utility",

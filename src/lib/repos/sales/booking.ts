@@ -144,7 +144,7 @@ export async function updateBooking(
   const seen = new Set<string>();
   const now = nowISO();
   const today = todayVN();
-  const editPrice = can(user.role, "manageRates");
+  const editPrice = can(user.role, "editBookingPrice");
   const windows = staying.map((row) => {
     const assignment = nextBySale.get(row.id);
     const nextIn = row.status === "reserved" && assignment?.checkIn ? assignment.checkIn : row.checkIn;

@@ -20,7 +20,7 @@ import { PAYMENT_METHOD_LABEL, SALE_ORIGIN_LABEL, SALE_SOURCE_LABEL } from "@/li
 import { formatDateLong, todayVN } from "@/lib/datetime";
 import { extraDetail } from "@/lib/extras";
 import { maskName, maskPhone } from "@/lib/mask";
-import { can } from "@/lib/permissions";
+import { can, canReviewBookingRequest } from "@/lib/permissions";
 import { getBooking, listBookingChangeRequests, listBookingLogs, listRoomBusyRanges, listRooms, listRoomTypes, listSaleExtraTypes } from "@/lib/repos";
 import { alignQuoteTotal, billableSaleRows, bookingCollectedLines, bookingInflowSplit, bookingLifecycle, bookingPayMethods, bookingQuote, canSettleOtaDebt, collectedSplit, commissionAmount, depositRefundAllowed, formatVnd, guestCheckoutDue, isActiveSaleStatus, isOpsBookingCode, isOtaDebt, isOtaSource, otaMoneySplit, paidNote, parkingLabel, primaryPaymentMethod, refundParts, refundReasonLabel, refundTotal, stayRefundOverpay, stayRefundable } from "@/lib/sales";
 import type { BookingCollectedLine } from "@/lib/sales";
@@ -163,7 +163,14 @@ export default async function BookingDetailPage({
         </p>
       ) : null}
 
-      {manage ? <BookingApprovals rows={approvals} role={user.role} /> : null}
+      {manage ? (
+        <BookingApprovals
+          rows={approvals.map((row) => ({
+            ...row,
+            canApprove: canReviewBookingRequest(user.role, row.requestedByRole),
+          }))}
+        />
+      ) : null}
 
       <div className="booking-desk-grid space-y-3 md:space-y-0">
         <aside className="booking-desk-side space-y-3">
@@ -409,9 +416,11 @@ export default async function BookingDetailPage({
 
           {manage && firstActive ? (
             <Fold title="Dịch vụ / phụ thu" hint={booking.extras.length ? `${booking.extras.length}` : undefined}>
-              {user.role === "reception" ? (
+              {user.role !== "manager" ? (
                 <p className="mb-3 rounded-xl bg-[#fff1d6] px-3 py-2 text-xs font-semibold text-[#9a5b00]">
-                  Thêm hoặc xóa phụ thu sẽ gửi quản lý duyệt trước khi áp dụng.
+                  {user.role === "reception_lead"
+                    ? "Thêm hoặc xóa phụ thu sẽ gửi quản lý duyệt trước khi áp dụng."
+                    : "Thêm hoặc xóa phụ thu sẽ gửi trưởng lễ tân hoặc quản lý duyệt trước khi áp dụng."}
                 </p>
               ) : null}
               <BookingExtrasPanel
@@ -426,8 +435,10 @@ export default async function BookingDetailPage({
           {manage && firstActive && extraRooms.length ? (
             <Fold title="Thêm phòng">
               <p className="mb-2 text-xs text-[#5c6665]">Giữ nguyên khách, ngày, nền tảng. Giá theo bảng hạng phòng thêm.</p>
-              {user.role === "reception" ? (
-                <p className="mb-3 text-xs font-semibold text-[#9a5b00]">Thêm phòng cần quản lý duyệt.</p>
+              {user.role !== "manager" ? (
+                <p className="mb-3 text-xs font-semibold text-[#9a5b00]">
+                  {user.role === "reception_lead" ? "Thêm phòng cần quản lý duyệt." : "Thêm phòng cần trưởng lễ tân hoặc quản lý duyệt."}
+                </p>
               ) : null}
               <AddBookingRoomsForm action={addRoomsToBookingAction} rooms={extraRooms} saleId={firstActive.id} />
             </Fold>
@@ -436,9 +447,14 @@ export default async function BookingDetailPage({
           {manage && firstActive ? (
             <Fold title="Sửa booking">
               <p className="mb-2 text-xs text-[#5c6665]">Sửa tên, SĐT, kênh. Số người lớn theo từng phòng, mặc định bằng hạng phòng và chỉ giảm được. Đổi sang phòng bất kỳ hạng nào. Xóa bớt phòng, giữ ít nhất một phòng.</p>
-              {user.role === "reception" ? (
+              {user.role !== "manager" && !can(user.role, "reassignBookingRoom") ? (
                 <p className="mb-3 rounded-xl bg-[#fff1d6] px-3 py-2 text-xs font-semibold text-[#9a5b00]">
-                  Đổi ngày, phòng, xóa phòng, ăn sáng, chiết khấu hoặc hoa hồng OTA sẽ gửi quản lý duyệt. Booking chỉ đổi sau khi được duyệt. Giá bán, hoa hồng và khoản thu chỉ quản lý sửa.
+                  Đổi ngày, phòng, xóa phòng, ăn sáng, chiết khấu hoặc hoa hồng OTA sẽ gửi trưởng lễ tân hoặc quản lý duyệt. Booking chỉ đổi sau khi được duyệt. Giá bán, hoa hồng và khoản thu chỉ quản lý sửa.
+                </p>
+              ) : null}
+              {can(user.role, "reassignBookingRoom") && user.role !== "manager" ? (
+                <p className="mb-3 rounded-xl bg-[#fff1d6] px-3 py-2 text-xs font-semibold text-[#9a5b00]">
+                  Đổi phòng, giá bán và hoa hồng áp dụng ngay. Đổi ngày, xóa phòng, ăn sáng, chiết khấu, phụ thu hoặc khoản thu vẫn gửi quản lý duyệt.
                 </p>
               ) : null}
               <BookingForm
@@ -462,9 +478,16 @@ export default async function BookingDetailPage({
                 types={types}
                 busy={busy}
                 extras={booking.extras}
-                requiresApproval={user.role === "reception"}
+                requiresApproval={user.role !== "manager"}
+                approvalNote={
+                  user.role === "reception_lead"
+                    ? "Booking chỉ đổi sau khi quản lý duyệt."
+                    : "Booking chỉ đổi sau khi trưởng lễ tân hoặc quản lý duyệt."
+                }
+                directRoom={can(user.role, "reassignBookingRoom")}
+                directPrice={can(user.role, "editBookingPrice")}
                 lockMoney
-                canEditPrice={user.role === "manager"}
+                canEditPrice={can(user.role, "editBookingPrice")}
                 defaults={{
                   bookingId: booking.id,
                   guestName: booking.guestName,
