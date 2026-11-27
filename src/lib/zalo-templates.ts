@@ -8,8 +8,8 @@ export const ZALO_CHANNEL_DEFS = [
     key: "booking",
     label: "Nhóm booking",
     hint: "Gửi khi tạo booking.",
-    fields: "{{ma}} {{khach}} {{phong}} {{nhan}} {{tra}} {{anSang}} {{tong}} {{tongSauCk}} {{coc}} {{phaiThu}} {{tao}}",
-    template: "Đã tạo booking {{ma}}\nKhách: {{khach}}\nPhòng: {{phong}}\nNhận {{nhan}} · trả {{tra}}\nĂn sáng: {{anSang}}\nTổng: {{tong}}\nTổng sau chiết khấu: {{tongSauCk}}\nCọc: {{coc}}\nPhải thu: {{phaiThu}}\nNgười tạo: {{tao}}",
+    fields: "{{ma}} {{khach}} {{phong}} {{nhan}} {{tra}} {{anSang}} {{tien}} {{tao}}",
+    template: "Đã tạo booking {{ma}}\nKhách: {{khach}}\nPhòng: {{phong}}\nNhận {{nhan}} · trả {{tra}}\nĂn sáng: {{anSang}}\n{{tien}}\nNgười tạo: {{tao}}",
   },
   {
     key: "reception",
@@ -120,6 +120,10 @@ export function bookingZaloVars(input: {
   deposit: number;
   dueAtCheckin: number;
   breakfast: string;
+  ota?: boolean;
+  extras?: number;
+  commission?: number;
+  debt?: number;
   createdBy: string;
   editedBy: string;
   approvedBy: string;
@@ -147,6 +151,19 @@ export function bookingZaloVars(input: {
     datCoc: formatVnd(input.deposit),
     coc: formatVnd(input.deposit),
     anSang: input.breakfast || "Không",
+    tien: bookingMoneyNotice({
+      ota: Boolean(input.ota),
+      total: input.ota ? input.afterDiscount : input.roomSubtotal,
+      afterDiscount: input.afterDiscount,
+      deposit: input.deposit,
+      extras: input.extras || 0,
+      dueAtCheckin: input.dueAtCheckin,
+      commission: input.commission || 0,
+      debt: input.debt || 0,
+    }),
+    phuThu: formatVnd(input.extras || 0),
+    hoaHong: formatVnd(input.commission || 0),
+    congNo: formatVnd(input.debt || 0),
     conPhaiThu: formatVnd(input.dueAtCheckin),
     phaiThu: formatVnd(input.due),
     hoaDon: input.invoice ? "Có" : "Không",
@@ -159,6 +176,32 @@ export function bookingZaloVars(input: {
     thuBoi: input.collectedBy || "—",
     daThu: formatVnd(input.collected ?? input.deposit),
   };
+}
+
+export function bookingMoneyNotice(input: {
+  ota: boolean;
+  total: number;
+  afterDiscount: number;
+  deposit: number;
+  extras: number;
+  dueAtCheckin: number;
+  commission: number;
+  debt: number;
+}) {
+  if (input.ota) {
+    return [
+      `Tổng tiền: ${formatVnd(input.total)}`,
+      `Hoa hồng: ${formatVnd(input.commission)}`,
+      `Công nợ: ${formatVnd(input.debt)}`,
+    ].join("\n");
+  }
+  return [
+    `Tổng tiền: ${formatVnd(input.total)}`,
+    `Tổng sau chiết khấu: ${formatVnd(input.afterDiscount)}`,
+    `Đặt cọc: ${formatVnd(input.deposit)}`,
+    `Phụ thu: ${formatVnd(input.extras)}`,
+    `Còn phải thu khi check-in: ${formatVnd(input.dueAtCheckin)}`,
+  ].join("\n");
 }
 
 export function checkinPaidActorIds(

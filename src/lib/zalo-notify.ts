@@ -10,7 +10,7 @@ import { listRooms, listRoomTypes } from "@/lib/repos/rooms";
 import { listBookingLogs } from "@/lib/repos/sales/logs";
 import { getBooking, listBookingsOnStayDate, listRoomSalesOverlapping } from "@/lib/repos/sales/queries";
 import { getUser } from "@/lib/repos/users";
-import { collectedSplit, isOtaDebt } from "@/lib/sales";
+import { bookingInflowSplit, collectedSplit, commissionAmount, isOtaDebt, isOtaSource, otaMoneySplit } from "@/lib/sales";
 import type { SaleSource } from "@/lib/types";
 import type { SepayTransaction } from "@/lib/sepay";
 import { sendZaloToGroup } from "@/lib/zalo-client";
@@ -133,8 +133,26 @@ export async function dispatchBookingZalo(actorId: string, event: ZaloMessageEve
     event === "booking_updated" ? recentEditText(bookingId, actorId) : Promise.resolve(""),
   ]);
   const source = SALE_SOURCE_LABEL[booking.source as SaleSource] || booking.source;
+  const ota = isOtaSource(booking.source);
+  const inflow = booking.transactions?.length ? bookingInflowSplit(booking.transactions) : null;
+  const split = otaMoneySplit({
+    source: booking.source,
+    otaPaymentMode: booking.otaPaymentMode,
+    roomTotal: booking.roomTotal,
+    extrasTotal: booking.extrasTotal,
+    deposit: booking.deposit,
+    refunded: booking.refundTotal,
+    guestCollected: inflow?.guestCollected,
+    otaCollected: inflow?.otaCollected,
+    otaCommissionKind: booking.otaCommissionKind,
+    otaCommissionValue: booking.otaCommissionValue,
+    otaCommissionPercent: booking.otaCommissionPercent,
+  });
   const deposit = collectedSplit(booking.deposit, booking.checkinPaid).hold;
   const dueAtCheckin = isOtaDebt(booking.source, booking.otaPaymentMode) ? 0 : booking.due;
+  const commission = ota
+    ? commissionAmount(booking.roomTotal, booking.otaCommissionKind, booking.otaCommissionValue || booking.otaCommissionPercent)
+    : 0;
   const vars = bookingZaloVars({
     code: booking.pmsCode || booking.id,
     source,
@@ -147,6 +165,10 @@ export async function dispatchBookingZalo(actorId: string, event: ZaloMessageEve
     afterDiscount: booking.roomTotal,
     deposit,
     dueAtCheckin,
+    ota,
+    extras: booking.extrasTotal,
+    commission,
+    debt: split.otaDue,
     breakfast: zaloBreakfastLabel(booking.rooms),
     createdBy,
     editedBy,

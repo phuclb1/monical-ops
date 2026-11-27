@@ -5,6 +5,7 @@ import {
   bookingCheckinPaidReady,
   checkinPaidActorIds,
   bookingEditSummary,
+  bookingMoneyNotice,
   bookingZaloVars,
   zaloBreakfastLabel,
   breakfastZaloVars,
@@ -97,6 +98,58 @@ test("mẫu booking và lễ tân điền đúng chỗ", () => {
   assert.match(booking, /Người tạo: Minh Quản lý/);
   assert.equal(zaloBreakfastLabel([{ breakfast: false, room: { number: "101" } }, { breakfast: true, room: { number: "202" } }]), "P.101 không, P.202 có");
   assert.match(booking, /500\.000₫/);
+
+  const direct = bookingMoneyNotice({
+    ota: false,
+    total: 2_000_000,
+    afterDiscount: 1_800_000,
+    deposit: 500_000,
+    extras: 200_000,
+    dueAtCheckin: 1_500_000,
+    commission: 0,
+    debt: 0,
+  });
+  assert.equal(
+    direct,
+    "Tổng tiền: 2.000.000₫\nTổng sau chiết khấu: 1.800.000₫\nĐặt cọc: 500.000₫\nPhụ thu: 200.000₫\nCòn phải thu khi check-in: 1.500.000₫",
+  );
+  const ota = bookingMoneyNotice({
+    ota: true,
+    total: 2_000_000,
+    afterDiscount: 2_000_000,
+    deposit: 0,
+    extras: 0,
+    dueAtCheckin: 0,
+    commission: 300_000,
+    debt: 1_700_000,
+  });
+  assert.equal(ota, "Tổng tiền: 2.000.000₫\nHoa hồng: 300.000₫\nCông nợ: 1.700.000₫");
+  const filled = bookingZaloVars({
+    code: "AG1",
+    source: "Agoda",
+    guest: "Lan",
+    rooms: "P.101",
+    hang: "Deluxe",
+    invoice: false,
+    roomSubtotal: 2_000_000,
+    discount: 0,
+    afterDiscount: 2_000_000,
+    deposit: 0,
+    dueAtCheckin: 0,
+    breakfast: "Không",
+    ota: true,
+    extras: 0,
+    commission: 300_000,
+    debt: 1_700_000,
+    createdBy: "Minh",
+    editedBy: "—",
+    approvedBy: "Không cần duyệt",
+    edited: "",
+    checkIn: "2026-09-29",
+    checkOut: "2026-09-30",
+    due: 0,
+  });
+  assert.equal(filled.tien, ota);
 
   const stats = receptionDigest(
     [

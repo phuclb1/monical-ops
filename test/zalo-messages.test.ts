@@ -70,6 +70,14 @@ test("nhóm và tin đọc từ cấu hình cũ khi chưa có bản mới", () =
     },
   ]);
   assert.equal(savedSentence.find((item) => item.id === "money-in")?.template, moneyIn?.template);
+  const savedCreated = normalizeZaloMessages([
+    {
+      id: "booking-created",
+      template:
+        "Đã tạo booking {{ma}}\nKhách: {{khach}}\nPhòng: {{phong}}\nNhận {{nhan}} · trả {{tra}}\nĂn sáng: {{anSang}}\nTổng: {{tong}}\nTổng sau chiết khấu: {{tongSauCk}}\nCọc: {{coc}}\nPhải thu: {{phaiThu}}\nNgười tạo: {{tao}}",
+    },
+  ]);
+  assert.match(savedCreated.find((item) => item.id === "booking-created")?.template || "", /\{\{tien\}\}/);
   const savedOld = normalizeZaloMessages([
     {
       id: "booking-checkin-paid",
