@@ -2,6 +2,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { ExportExcelButton } from "@/components/export-excel-button";
+import { ReportTabs } from "@/components/report-tabs";
 import { PendingLink } from "@/components/pending-link";
 import { QueryForm, QuerySubmit } from "@/components/query-form";
 import { Card, Chip, Empty, Field, ListPager, Stat, TabChip } from "@/components/ui";
@@ -87,6 +88,7 @@ export default async function OtaRevenuePage({
         </div>
         <ExportExcelButton href={exportHref} />
       </div>
+      {can(user.role, "viewSalesRevenue") ? <ReportTabs active="ota" showSales /> : null}
 
       <div className="tab-scroller -mx-3 px-3 pb-1">
         {GRAINS.map((item) => (

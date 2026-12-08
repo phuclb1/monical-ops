@@ -120,7 +120,7 @@ export function sidebarNav(role: Role): SidebarModel {
   const manage = [
     { href: "/control", label: "Kiểm soát", show: can(role, "viewControl") },
     { href: "/reports", label: "Báo cáo", show: can(role, "viewReports") },
-    { href: "/reports/ota", label: "Doanh thu OTA", show: can(role, "exportOtaRevenue") && !can(role, "viewSalesRevenue") },
+    { href: "/reports/ota", label: "Doanh thu OTA", show: can(role, "exportOtaRevenue") },
     { href: "/reports/ledger", label: "Sổ cái", show: can(role, "viewLedger") },
     { href: "/expenses", label: "Chi phí", show: can(role, "manageExpenses") },
   ]

@@ -1,6 +1,6 @@
 import { TabChip } from "@/components/ui";
 
-export type ReportTab = "sales" | "cash" | "ledger" | "rooms";
+export type ReportTab = "sales" | "cash" | "ledger" | "rooms" | "ota";
 
 export function ReportTabs({
   active,
@@ -15,6 +15,7 @@ export function ReportTabs({
       {showSales ? <TabChip href="/reports/cash" active={active === "cash"}>Dòng tiền</TabChip> : null}
       {showSales ? <TabChip href="/reports/ledger" active={active === "ledger"}>Sổ cái</TabChip> : null}
       {showSales ? <TabChip href="/reports/rooms" active={active === "rooms"}>Hiệu suất phòng</TabChip> : null}
+      {showSales ? <TabChip href="/reports/ota" active={active === "ota"}>Doanh thu OTA</TabChip> : null}
     </nav>
   );
 }

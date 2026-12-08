@@ -50,6 +50,7 @@ const ICONS: Record<string, typeof CalendarDays> = {
   "/forms": FileText,
   "/incidents": ShieldAlert,
   "/reports": BarChart3,
+  "/reports/ota": BarChart3,
   "/reports/ledger": BookOpen,
   "/control": ShieldAlert,
   "/audit": ScrollText,
