@@ -4,7 +4,7 @@ import * as t from "@/db/schema";
 import { nowISO, todayVN } from "../../datetime";
 import { can } from "../../permissions";
 import { PAYMENT_METHOD_LABEL } from "../../constants";
-import { addRefundSplit, bookingInflowSplit, bookingPayMethods, canSettleOtaDebt, collectedSplit, collectionEditPlan, depositEditPlan, depositMethodOf, depositRefundSplit, formatVnd, guestCheckoutDue, isActiveSaleStatus, isInflowTxKind, isOtaDebt, otaMoneySplit, paidFromParts, parsePaymentMethod, parseStayRefundReason, refundSplitFromMethod, refundTotal, salePaid, saleStatusToStay, stayRefundable, STAY_REFUND_REASON_LABEL } from "../../sales";
+import { addRefundSplit, bookingInflowSplit, bookingPayMethods, canSettleOtaDebt, collectedSplit, collectionEditPlan, depositEditPlan, depositMethodOf, depositRefundSplit, formatVnd, guestCheckoutDue, isActiveSaleStatus, isInflowTxKind, isOtaDebt, isOtaSource, otaCancelKeepsRevenue, otaMoneySplit, paidFromParts, parsePaymentMethod, parseStayRefundReason, refundSplitFromMethod, refundTotal, salePaid, saleStatusToStay, stayRefundable, STAY_REFUND_REASON_LABEL } from "../../sales";
 import type { SaleStatus, SessionUser } from "../../types";
 import { audit } from "../audit";
 import { bookingCheckinPaidReady } from "../../zalo-templates";
@@ -297,7 +297,8 @@ export async function cancelBooking(user: SessionUser, bookingId: string, asNoSh
   if (asNoShow && active.some((row) => row.status !== "reserved")) {
     throw new Error("No-show chỉ khi mọi phòng còn giữ chỗ");
   }
-  if (opts?.refundDeposit) {
+  const refundDeposit = Boolean(opts?.refundDeposit) && !isOtaSource(booking.source);
+  if (refundDeposit) {
     const hold = collectedSplit(salePaid(booking).deposit, booking.checkinPaid).hold;
     if (hold > 0) {
       await insertBookingTransaction(user, booking.id, {
@@ -308,7 +309,7 @@ export async function cancelBooking(user: SessionUser, bookingId: string, asNoSh
     }
   }
   for (const row of active) {
-    await cancelRoomSale(user, row.id, asNoShow, { silent: true, refundDeposit: Boolean(opts?.refundDeposit), skipMoneySync: true });
+    await cancelRoomSale(user, row.id, asNoShow, { silent: true, refundDeposit, skipMoneySync: true });
   }
   await syncBookingMoney(booking.id);
   await notifyBookingChange({
@@ -419,10 +420,12 @@ export async function cancelRoomSale(user: SessionUser, id: string, asNoShow = f
   if (!isActiveSaleStatus(before.status)) throw new Error("Chỗ đã đóng");
   if (asNoShow && before.status !== "reserved") throw new Error("No-show chỉ áp dụng chỗ đang giữ");
   const status: SaleStatus = asNoShow ? "no_show" : "cancelled";
-  const refund = !asNoShow && opts?.refundDeposit
+  const refundDeposit = !asNoShow && !isOtaSource(before.source) && Boolean(opts?.refundDeposit);
+  const keepRevenueOnCancel = !asNoShow && isOtaSource(before.source) && otaCancelKeepsRevenue(before.checkIn, todayVN());
+  const refund = refundDeposit
     ? { ...depositRefundSplit(before), refundedAt: todayVN() }
     : {};
-  if (!asNoShow && opts?.refundDeposit && !opts.skipMoneySync) {
+  if (refundDeposit && !opts?.skipMoneySync) {
     const hold = collectedSplit(salePaid(before).deposit, before.checkinPaid).hold;
     if (hold > 0) {
       await insertBookingTransaction(user, before.bookingId || before.id, {
@@ -434,7 +437,7 @@ export async function cancelRoomSale(user: SessionUser, id: string, asNoShow = f
   }
   await db
     .update(t.roomSales)
-    .set({ status, ...refund, updatedAt: nowISO(), updatedBy: user.id })
+    .set({ status, keepRevenueOnCancel, ...refund, updatedAt: nowISO(), updatedBy: user.id })
     .where(eq(t.roomSales.id, id));
   await releaseStayAfterSaleClose(user.id, { roomId: before.roomId, pmsCode: before.pmsCode, status });
   await audit(user.id, "room_sale", id, asNoShow ? "no_show" : "cancel", before, { status, ...refund });

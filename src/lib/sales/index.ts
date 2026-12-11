@@ -36,6 +36,7 @@ export {
   DEPOSIT_REFUND_LEAD_DAYS,
   depositRefundAllowed,
   depositRefundSplit,
+  otaCancelKeepsRevenue,
   refundParts,
   STAY_REFUND_REASONS,
   STAY_REFUND_REASON_LABEL,

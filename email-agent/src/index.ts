@@ -3,6 +3,7 @@ import { createAddressBasedEmailResolver, type AgentEmail } from "agents/email";
 import PostalMime from "postal-mime";
 import {
   askText,
+  cancelOpsBooking,
   cancelText,
   createOpsBooking,
   createdText,
@@ -87,8 +88,8 @@ export class EmailAgent extends Agent<Env> {
     if (kind === "cancel") {
       const draft = extractBooking(mail);
       if (!draft) return;
-      const existing = await existingOpsBooking(this.env.OPS_OPEN_API_TOKEN || "", draft.pmsCode);
-      await this.fanout(cancelText(draft, existing));
+      const ops = await existingOpsBooking(this.env.OPS_OPEN_API_TOKEN || "", draft.pmsCode);
+      await this.fanout(cancelText(draft, ops), ops ? [[{ text: "Xác nhận huỷ", data: `x:${ops.id}` }]] : []);
       return;
     }
     const extracted = extractBooking(mail);
@@ -101,7 +102,7 @@ export class EmailAgent extends Agent<Env> {
     }
     const existing = await existingOpsBooking(this.env.OPS_OPEN_API_TOKEN || "", draft.pmsCode);
     if (existing) {
-      await this.fanout(`Booking ${draft.pmsCode} đã có trên Ops: ${existing}`);
+      await this.fanout(`Booking ${draft.pmsCode} đã có trên Ops: ${existing.code}`);
       return;
     }
     const open = this.openDraftByCode(draft.pmsCode);
@@ -161,6 +162,11 @@ export class EmailAgent extends Agent<Env> {
       }
     }
     const data = callback?.data || "";
+    if (data.startsWith("x:")) {
+      if (callback?.id) await answerCallback(this.env.TELEGRAM_BOT_TOKEN, callback.id);
+      if (this.deskChatIds().includes(target)) await this.cancelOps(target, data.slice(2));
+      return;
+    }
     const action = data ? data.slice(0, 1) : replyAction(text);
     const draftId = data.includes(":") ? data.split(":")[1] : this.openDraft(target)?.id || "";
     const draft = draftId ? this.draftById(draftId) : this.openDraft(target);
@@ -367,7 +373,7 @@ export class EmailAgent extends Agent<Env> {
       const existing = await existingOpsBooking(token, draft.pmsCode);
       if (existing) {
         this.setStatus(draft.id, "done");
-        await this.notify(chatId, `Booking ${draft.pmsCode} đã có trên Ops: ${existing}`);
+        await this.notify(chatId, `Booking ${draft.pmsCode} đã có trên Ops: ${existing.code}`);
         return;
       }
       const created = await createOpsBooking(token, draft);
@@ -375,6 +381,20 @@ export class EmailAgent extends Agent<Env> {
       await this.notify(chatId, createdText(draft, created.id, created.pmsCode));
     } catch (error) {
       await this.notify(chatId, `Chưa tạo được booking: ${error instanceof Error ? error.message : "lỗi Ops"}`);
+    }
+  }
+
+  private async cancelOps(chatId: string, opsId: string) {
+    const token = this.env.OPS_OPEN_API_TOKEN || "";
+    if (!token) {
+      await this.notify(chatId, "Chưa có token Open API của Ops, chưa huỷ được booking.");
+      return;
+    }
+    try {
+      const cancelled = await cancelOpsBooking(token, opsId);
+      await this.notify(chatId, `Đã huỷ mã Ops ${cancelled.code} trên Ops.`);
+    } catch (error) {
+      await this.notify(chatId, `Chưa huỷ được booking: ${error instanceof Error ? error.message : "lỗi Ops"}`);
     }
   }
 

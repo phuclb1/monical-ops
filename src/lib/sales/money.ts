@@ -212,6 +212,13 @@ export function depositRefundAllowed(checkIn: string, cancelDate: string) {
   return addDaysVN(cancelDate, DEPOSIT_REFUND_LEAD_DAYS) <= checkIn;
 }
 
+export const OTA_CANCEL_REVENUE_LEAD_DAYS = 5;
+
+export function otaCancelKeepsRevenue(checkIn: string, cancelDate: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(checkIn) || !/^\d{4}-\d{2}-\d{2}$/.test(cancelDate)) return false;
+  return cancelDate <= checkIn && addDaysVN(cancelDate, OTA_CANCEL_REVENUE_LEAD_DAYS) >= checkIn;
+}
+
 export function depositRefundSplit(row: PaidSplit & { checkinPaid?: number | null; checkinMethod?: string | null }) {
   const paid = salePaid(row);
   const hold = collectedSplit(paid.deposit, row.checkinPaid).hold;

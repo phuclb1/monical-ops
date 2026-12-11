@@ -16,6 +16,7 @@ export function BookingCancelActions({
   deposit,
   canNoShow,
   canRefund = false,
+  ota = false,
   accountLabel = "tài khoản nhận cọc",
   variant = "link",
 }: {
@@ -25,6 +26,7 @@ export function BookingCancelActions({
   deposit: number;
   canNoShow?: boolean;
   canRefund?: boolean;
+  ota?: boolean;
   accountLabel?: string;
   variant?: "link" | "block";
 }) {
@@ -100,7 +102,9 @@ export function BookingCancelActions({
                   {cancelLabel}
                 </h2>
                 <p className="mt-2 text-sm">
-                  {guestName} đã cọc {formatVnd(paid)}. Chưa đủ 7 ngày trước ngày nhận — hủy không hoàn cọc.
+                  {ota
+                    ? `${guestName} · OTA đã cọc ${formatVnd(paid)}. Hủy không cần hoàn cọc.`
+                    : `${guestName} đã cọc ${formatVnd(paid)}. Chưa đủ 7 ngày trước ngày nhận — hủy không hoàn cọc.`}
                 </p>
               </>
             ) : mode === "cancel" ? (

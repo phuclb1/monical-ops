@@ -59,7 +59,7 @@ export function extractBooking(mail: Mail): BookingDraft | null {
   const dates = [...mail.text.matchAll(/(\d{1,2})\s+tháng\s+(\d{1,2}),?\s+(\d{4})/gi)].map((match) =>
     isoDate(Number(match[3]), Number(match[2]), Number(match[1])),
   );
-  const code = mail.text.match(/Mã đặt phòng:\s*(\S+)/)?.[1] || "";
+  const code = mail.text.match(/Mã đặt phòng:\s*(\S+)/)?.[1] || subjectCode(mail.subject);
   const codeIndex = lines.findIndex((line) => code && line.includes(code));
   const partyIndex = lines.findIndex((line) => /khách/.test(line) && /phòng/.test(line));
   const guestEmail = lines.find((line) => /@/.test(line) && !/maccaldalathotel@gmail\.com/i.test(line)) || "";
@@ -166,7 +166,7 @@ export function askText(draft: BookingDraft) {
   return `${draftText(draft)}\n\nCó cần check phòng trống trên Ops trước không?`;
 }
 
-export function cancelText(draft: BookingDraft, opsId = "") {
+export function cancelText(draft: BookingDraft, ops: OpsBookingRef | null = null) {
   return [
     "Huỷ booking",
     `Khách: ${draft.guestName || "(chưa rõ)"}`,
@@ -174,8 +174,11 @@ export function cancelText(draft: BookingDraft, opsId = "") {
     `Kênh: ${draft.source || "(chưa rõ)"}`,
     `Nhận: ${draft.checkIn || "?"} → Trả: ${draft.checkOut || "?"}`,
     `Hạng: ${draft.roomType || "(chưa rõ)"}`,
-    opsId ? `Ops: ${OPS_BASE}/sales/bookings/${opsId}` : "Chưa thấy booking này trên Ops.",
-  ].join("\n");
+    ops ? `Tôi sẽ huỷ mã Ops ${ops.code}. Bấm xác nhận để huỷ.` : "Chưa thấy booking này trên Ops, không có gì để huỷ.",
+    ops ? `Ops: ${OPS_BASE}/sales/bookings/${ops.id}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function offerRoomsText(draft: BookingDraft, groups: { type: string; rooms: string[] }[], note = "") {
@@ -331,14 +334,37 @@ export async function createOpsBooking(token: string, draft: BookingDraft) {
   return { id: payload.booking.id, pmsCode: payload.booking.pmsCode || "" };
 }
 
-export async function existingOpsBooking(token: string, pmsCode: string) {
-  if (!token || !pmsCode) return "";
+export type OpsBookingRef = { id: string; code: string };
+
+export async function existingOpsBooking(token: string, pmsCode: string): Promise<OpsBookingRef | null> {
+  if (!token || !pmsCode) return null;
   const response = await fetch(`${OPS_BASE}/api/open/bookings?pmsCode=${encodeURIComponent(pmsCode)}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!response.ok) return "";
-  const payload = (await response.json()) as { booking?: { id?: string } };
-  return payload.booking?.id || "";
+  if (!response.ok) return null;
+  const payload = (await response.json()) as { booking?: { id?: string; pmsCode?: string | null } };
+  const id = payload.booking?.id;
+  return id ? { id, code: payload.booking?.pmsCode || id } : null;
+}
+
+export async function cancelOpsBooking(token: string, id: string): Promise<OpsBookingRef> {
+  const response = await fetch(`${OPS_BASE}/api/open/bookings/${encodeURIComponent(id)}/cancel`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const payload = (await response.json().catch(() => ({}))) as {
+    ok?: boolean;
+    error?: string;
+    booking?: { id?: string; pmsCode?: string | null };
+  };
+  if (!response.ok || !payload.ok) {
+    throw new Error(payload.error || `Ops HTTP ${response.status}`);
+  }
+  return { id, code: payload.booking?.pmsCode || id };
+}
+
+function subjectCode(subject: string) {
+  return subject.match(/\b(\d{6,}_[A-Z0-9]+)\b/i)?.[1] || "";
 }
 
 function draftText(draft: BookingDraft) {

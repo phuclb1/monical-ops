@@ -45,7 +45,7 @@ export default async function SaleDetailPage({
   const active = sale.status === "reserved" || sale.status === "inhouse";
   const otherActive = sale.peers.some((row) => isActiveSaleStatus(row.status));
   const hold = otherActive ? 0 : collectedSplit(sale.deposit || 0, sale.checkinPaid).hold;
-  const canRefund = sale.status === "reserved" && hold > 0 && depositRefundAllowed(sale.checkIn, today);
+  const canRefund = sale.status === "reserved" && hold > 0 && !isOtaSource(sale.source) && depositRefundAllowed(sale.checkIn, today);
   const refunds = refundParts(sale);
   const staySource = booking || sale;
   const alreadyRefunded = refundTotal(staySource);
@@ -273,6 +273,7 @@ export default async function SaleDetailPage({
           deposit={hold}
           canNoShow={sale.status === "reserved"}
           canRefund={canRefund}
+          ota={isOtaSource(sale.source)}
           accountLabel={PAYMENT_METHOD_LABEL[bookingPayMethods(sale).deposit]}
           variant="block"
         />

@@ -58,6 +58,7 @@ type BookingMoney = {
   otaCommissionValue?: number | null;
   roomTotal?: number | null;
   extrasTotal?: number | null;
+  keepRevenueOnCancel?: boolean | null;
 };
 
 function commissionBase(row: BookingMoney) {
@@ -200,12 +201,13 @@ export function invoiceRevenueReport<T extends BookingMoney & { invoiceRequested
   };
 }
 
-function countsAsBookingRevenue(status: string) {
-  return status !== "cancelled" && status !== "no_show";
+function countsAsBookingRevenue(row: { status: string; keepRevenueOnCancel?: boolean | null }) {
+  if (row.status === "cancelled") return Boolean(row.keepRevenueOnCancel);
+  return row.status !== "no_show";
 }
 
-/** No-show keeps the deposit. Direct revenue is that deposit; OTA revenue is the room charged to the partner. */
-function noShowRevenue<T extends BookingMoney>(row: T): T | null {
+/** No-show, or an OTA cancel inside the lead window, keeps revenue. Direct keeps the deposit; OTA books the room charged to the partner. */
+function closedStayRevenue<T extends BookingMoney>(row: T): T | null {
   if (isOtaSource(row.source)) {
     const roomTotal = "roomTotal" in row ? Math.max(0, Math.round(Number((row as { roomTotal?: number | null }).roomTotal) || 0)) : 0;
     const total = roomTotal || Math.max(0, Math.round(row.total || 0));
@@ -235,8 +237,8 @@ function noShowRevenue<T extends BookingMoney>(row: T): T | null {
 }
 
 function revenueBooking<T extends BookingMoney>(row: T): T | null {
-  if (row.status === "cancelled") return null;
-  if (row.status === "no_show") return noShowRevenue(row);
+  if (row.status === "cancelled") return row.keepRevenueOnCancel ? closedStayRevenue(row) : null;
+  if (row.status === "no_show") return closedStayRevenue(row);
   return row;
 }
 
@@ -661,7 +663,7 @@ export function actualCashFlowReport<T extends ActualCashBooking>(bookings: T[],
   const rows = bookings
     .flatMap((booking) => {
       if (booking.transactions) return ledgerTxs(booking, from, to);
-      const stay = countsAsBookingRevenue(booking.status) && booking.checkIn >= from && booking.checkIn < to;
+      const stay = countsAsBookingRevenue(booking) && booking.checkIn >= from && booking.checkIn < to;
       const refundDate = String(booking.refundedAt || "").slice(0, 10);
       const refunded = /^\d{4}-\d{2}-\d{2}$/.test(refundDate) && refundDate >= from && refundDate < to;
       return [...(stay ? collectedTxs(booking) : []), ...(refunded ? refundTxs(booking) : [])];

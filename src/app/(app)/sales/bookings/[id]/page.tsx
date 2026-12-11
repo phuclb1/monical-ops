@@ -94,7 +94,7 @@ export default async function BookingDetailPage({
   const payMethods = bookingPayMethods(booking);
   const earliestIn = activeRooms.reduce((min, row) => (row.checkIn < min ? row.checkIn : min), activeRooms[0]?.checkIn || booking.checkIn);
   const checkedIn = booking.rooms.some((row) => row.status === "inhouse");
-  const canRefund = !checkedIn && paidSplit.hold > 0 && depositRefundAllowed(earliestIn, today);
+  const canRefund = !checkedIn && paidSplit.hold > 0 && !isOtaSource(booking.source) && depositRefundAllowed(earliestIn, today);
   const refunds = refundParts(booking);
   const alreadyRefunded = refundTotal(booking);
   const stayRefundableAmount = stayRefundable(booking.deposit, alreadyRefunded);
@@ -364,6 +364,7 @@ export default async function BookingDetailPage({
               deposit={paidSplit.hold}
               canNoShow={canNoShow}
               canRefund={canRefund}
+              ota={isOtaSource(booking.source)}
               accountLabel={PAYMENT_METHOD_LABEL[depositMethod]}
             />
           ) : null}

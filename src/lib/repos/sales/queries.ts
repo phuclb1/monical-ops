@@ -36,6 +36,10 @@ import { withSaleRoom } from "./helpers";
 
 const LIVE_SALE_STATUSES = ["reserved", "inhouse", "departed"] as const;
 const REVENUE_SALE_STATUSES = [...LIVE_SALE_STATUSES, "no_show"] as const;
+const REVENUE_SALE_WHERE = or(
+  inArray(t.roomSales.status, [...REVENUE_SALE_STATUSES]),
+  and(eq(t.roomSales.status, "cancelled"), eq(t.roomSales.keepRevenueOnCancel, true)),
+)!;
 
 function sortSales<T extends { checkIn: string; room?: { number: string } | null }>(sales: T[]) {
   return sales.sort((a, b) => b.checkIn.localeCompare(a.checkIn) || (a.room?.number || "").localeCompare(b.room?.number || ""));
@@ -115,6 +119,7 @@ function toBookingView(id: string, rooms: DecoratedSale[]) {
     breakfastChildren: bookingBreakfastPax(priced).children,
     cars: head.cars || 0,
     bikes: head.bikes || 0,
+    keepRevenueOnCancel: sorted.some((row) => row.keepRevenueOnCancel),
     deposit: paid.deposit,
     checkinPaid: Math.max(0, Math.round(head.checkinPaid || 0)),
     checkinMethod: head.checkinMethod || "",
@@ -344,7 +349,7 @@ export async function getBooking(id: string) {
 
 export const listBookingsByCheckIn = cache(async (from: string, toExclusive: string) => {
   const ids = await bookingIdsWhere(
-    and(gte(t.roomSales.checkIn, from), lt(t.roomSales.checkIn, toExclusive), inArray(t.roomSales.status, [...REVENUE_SALE_STATUSES])),
+    and(gte(t.roomSales.checkIn, from), lt(t.roomSales.checkIn, toExclusive), REVENUE_SALE_WHERE),
   );
   return listLeanBookings(ids);
 });
@@ -397,7 +402,7 @@ export const listHomeBookings = cache(async (today: string) => {
   const from = addDaysVN(today, -6);
   const to = addDaysVN(today, 1);
   const [checkInIds, createdIds, recent] = await Promise.all([
-    bookingIdsWhere(and(gte(t.roomSales.checkIn, from), lt(t.roomSales.checkIn, to), inArray(t.roomSales.status, [...REVENUE_SALE_STATUSES]))),
+    bookingIdsWhere(and(gte(t.roomSales.checkIn, from), lt(t.roomSales.checkIn, to), REVENUE_SALE_WHERE)),
     bookingIdsWhere(and(gte(t.roomSales.createdAt, today), lt(t.roomSales.createdAt, to))),
     recentBookingIds(6),
   ]);

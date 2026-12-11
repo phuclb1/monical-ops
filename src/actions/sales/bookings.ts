@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import * as repo from "@/lib/repos";
 import { can } from "@/lib/permissions";
-import { collectedSplit, isActiveSaleStatus, parseCommissionKind, parseCommissionValue, parseDiscountKind, parseDiscountValue, parseMoney, parsePaymentMethod, parseStayRefundReason, salePaid } from "@/lib/sales";
+import { collectedSplit, isActiveSaleStatus, isOtaSource, parseCommissionKind, parseCommissionValue, parseDiscountKind, parseDiscountValue, parseMoney, parsePaymentMethod, parseStayRefundReason, salePaid } from "@/lib/sales";
 import { assertActionPace } from "@/lib/rate-limit";
 import { actionBack, assertDepositRefund, fail, refresh, requireCancel, requireRefund, requireSales, saleFromForm } from "./shared";
 
@@ -185,7 +185,7 @@ export async function cancelSaleAction(formData: FormData) {
     const sale = await repo.getRoomSale(id);
     const otherActive = Boolean(sale?.peers.some((row) => isActiveSaleStatus(row.status)));
     const hold = !sale || otherActive ? 0 : collectedSplit(salePaid(sale).deposit, sale.checkinPaid).hold;
-    const refundDeposit = !asNoShow && assertDepositRefund(hold, sale?.checkIn || "", formData);
+    const refundDeposit = !asNoShow && !isOtaSource(sale?.source) && assertDepositRefund(hold, sale?.checkIn || "", formData);
     await repo.cancelRoomSale(user, id, asNoShow, { refundDeposit });
   } catch (e) {
     fail(back, e);
@@ -361,7 +361,7 @@ export async function cancelBookingAction(formData: FormData) {
     const active = booking?.rooms.filter((row) => isActiveSaleStatus(row.status)) || [];
     const checkIn = active.reduce((min, row) => (row.checkIn < min ? row.checkIn : min), active[0]?.checkIn || booking?.checkIn || "");
     const hold = booking ? collectedSplit(salePaid(booking).deposit, booking.checkinPaid).hold : 0;
-    const refundDeposit = !asNoShow && assertDepositRefund(hold, checkIn, formData);
+    const refundDeposit = !asNoShow && !isOtaSource(booking?.source) && assertDepositRefund(hold, checkIn, formData);
     await repo.cancelBooking(user, bookingId, asNoShow, { refundDeposit });
   } catch (e) {
     fail(back, e);

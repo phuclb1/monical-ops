@@ -94,6 +94,7 @@ CREATE TABLE IF NOT EXISTS room_sales (
   refund_total INTEGER NOT NULL DEFAULT 0,
   booking_total INTEGER NOT NULL DEFAULT 0,
   ota_bill INTEGER,
+  keep_revenue_on_cancel INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   created_by TEXT,

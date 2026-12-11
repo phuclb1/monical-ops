@@ -37,6 +37,7 @@ export const roomSales = sqliteTable("room_sales", {
   refundReason: text("refund_reason").notNull().default(""),
   bookingTotal: integer("booking_total").notNull().default(0),
   otaBill: integer("ota_bill"),
+  keepRevenueOnCancel: integer("keep_revenue_on_cancel", { mode: "boolean" }).notNull().default(false),
   breakfast: integer("breakfast", { mode: "boolean" }).notNull().default(true),
   breakfastAdults: integer("breakfast_adults"),
   breakfastChildren: integer("breakfast_children"),
