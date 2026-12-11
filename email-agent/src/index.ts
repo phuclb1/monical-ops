@@ -8,9 +8,10 @@ import {
   createOpsBooking,
   createdText,
   existingOpsBooking,
-  exactCatalogType,
+  catalogTypeFor,
   extractBooking,
   extractBookingWithModel,
+  isAgodaMail,
   isBookingMail,
   isCancelBooking,
   isNewBooking,
@@ -18,7 +19,7 @@ import {
   pickedText,
   replyAction,
   roomCatalog,
-  suggestCatalogTypes,
+  unmappedRoomTypeText,
   websiteDraft,
   type BookingDraft,
 } from "./booking";
@@ -78,7 +79,7 @@ export class EmailAgent extends Agent<Env> {
     const subject = parsed.subject ?? "";
     const text = plainText(parsed.text, parsed.html);
     const mail = { subject, text };
-    const kind = isCancelBooking(mail) ? "cancel" : isNewBooking(mail) ? "new" : "skip";
+    const kind = !isAgodaMail(mail) ? "skip" : isCancelBooking(mail) ? "cancel" : isNewBooking(mail) ? "new" : "skip";
     console.log(JSON.stringify({ from: email.from, to: email.to, subject, kind }));
     if (!isBookingMail(mail)) return;
     if (!this.env.TELEGRAM_BOT_TOKEN || !this.deskChatIds().length) {
@@ -313,28 +314,16 @@ export class EmailAgent extends Agent<Env> {
       await this.notify(chatId, catalog.error);
       return;
     }
-    const exact = exactCatalogType(draft.roomType, catalog.types);
-    const otaType = draft.roomType;
-    let chosen = exact ? [exact] : [];
-    let note = "";
-    if (exact) {
-      draft.roomType = exact.type;
-    } else {
-      const names = await suggestCatalogTypes(this.env.OPENAI_API_KEY || "", otaType, catalog.types);
-      const byName = new Map(catalog.types.map((row) => [row.type.toUpperCase(), row]));
-      chosen = names.flatMap((name) => {
-        const row = byName.get(name.toUpperCase());
-        return row ? [row] : [];
-      });
-      note = `OTA ghi "${otaType || "(không rõ)"}". Không có hạng đúng tên trên Ops.${chosen.length ? ` Đề xuất: ${chosen.map((row) => row.type).join(", ")}.` : ""}`;
-    }
-    const picks = chosen.flatMap((row) => row.rooms.map((room) => ({ room, type: row.type, label: exact ? room : `${row.type} ${room}` })));
+    const matched = catalogTypeFor(draft.roomType, catalog.types);
+    if (matched) draft.roomType = matched.type;
+    const groups = matched ? [matched] : catalog.types;
+    const picks = groups.flatMap((row) => row.rooms.map((room) => ({ room, type: row.type, label: matched ? room : `${row.type} ${room}` })));
     draft.roomNumber = "";
     draft.roomTypeByNumber = Object.fromEntries(picks.map((row) => [row.room, row.type]));
     this.saveDraft(chatId, picks.length ? "pick" : "room", draft);
     await this.notify(
       chatId,
-      offerRoomsText(draft, chosen.map((row) => ({ type: row.type, rooms: row.rooms })), note),
+      offerRoomsText(draft, groups.map((row) => ({ type: row.type, rooms: row.rooms })), matched ? "" : unmappedRoomTypeText(draft.roomType)),
       this.roomButtons(draft.id, picks),
     );
   }

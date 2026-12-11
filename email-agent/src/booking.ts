@@ -1,4 +1,8 @@
+import roomTypeMap from "../config/room-type-map.json";
+
 export const OPS_BASE = "https://platform.monicalhoteldalat.com";
+
+const ROOM_TYPE_LINE = /^(standard|deluxe|superior|suite|villa|senior|family|gia dinh|dorm(?:itory)?|triple|twin|vip)\b/;
 
 export type BookingDraft = {
   id: string;
@@ -46,8 +50,12 @@ export function isNewBooking(mail: Mail) {
   return /new booking|mã đặt phòng/i.test(mailHead(mail));
 }
 
+export function isAgodaMail(mail: Mail) {
+  return /\bagoda\b/i.test(`${mail.subject}\n${mail.text}`);
+}
+
 export function isBookingMail(mail: Mail) {
-  return isNewBooking(mail) || isCancelBooking(mail);
+  return isAgodaMail(mail) && (isNewBooking(mail) || isCancelBooking(mail));
 }
 
 export function extractBooking(mail: Mail): BookingDraft | null {
@@ -67,7 +75,7 @@ export function extractBooking(mail: Mail): BookingDraft | null {
   const benefits = mail.text.match(/Benefits:\s*([^\n]+)/)?.[1]?.trim() || "";
   const requests = mail.text.match(/Requests:\s*([^\n]+)/)?.[1]?.trim() || "";
   const paymentNote = mail.text.match(/Payment Collect:\s*([^\n]+)/i)?.[1]?.trim() || (emailIndex >= 0 ? lines[emailIndex + 2] || "" : "");
-  const roomType = lines.find((line) => /^(standard|deluxe|superior|suite|villa)\b/i.test(line)) || "";
+  const roomType = lines.find((line) => ROOM_TYPE_LINE.test(roomTypeKey(line))) || "";
   const adults = Number(mail.text.match(/Người lớn\s+(\d+)/)?.[1] || mail.text.match(/(\d+)\s+khách/)?.[1] || 1);
   const children = Number(mail.text.match(/Trẻ em\s+(\d+)/)?.[1] || 0);
   const checkIn = dates[0] || "";
@@ -240,51 +248,36 @@ export async function roomCatalog(token: string, from: string, to: string): Prom
   };
 }
 
-export function exactCatalogType(wanted: string, types: CatalogType[]) {
-  const key = wanted.trim().toUpperCase();
-  if (!key) return null;
-  return types.find((row) => row.type.toUpperCase() === key || row.code.toUpperCase() === key) || null;
+export function roomTypeKey(value: string) {
+  return value
+    .split(" - ")[0]
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/đ/g, "d")
+    .replace(/^\s*phong\s+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-export async function suggestCatalogTypes(apiKey: string, wanted: string, types: CatalogType[]) {
-  const names = types.map((row) => row.type).filter(Boolean);
-  if (!wanted.trim() || !names.length) return [];
-  if (!apiKey) return heuristicTypes(wanted, types);
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: "gpt-4.1-mini",
-      temperature: 0,
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content:
-            "Map hạng phòng OTA sang hạng Ops. Chỉ trả JSON {\"types\":[...]} tối đa 3 tên, gần đúng nhất đứng trước. Mỗi tên phải nằm nguyên trong danh sách Ops, không bịa.",
-        },
-        {
-          role: "user",
-          content: `OTA: ${wanted}\nOps: ${names.join(", ")}`,
-        },
-      ],
-    }),
-  });
-  if (!response.ok) return heuristicTypes(wanted, types);
-  const payload = (await response.json()) as { choices?: { message?: { content?: string } }[] };
-  try {
-    const parsed = JSON.parse(payload.choices?.[0]?.message?.content || "") as { types?: unknown };
-    const allowed = new Map(names.map((name) => [name.toUpperCase(), name]));
-    const picked = (Array.isArray(parsed.types) ? parsed.types : [])
-      .map((name) => allowed.get(String(name).trim().toUpperCase()) || "")
-      .filter(Boolean);
-    return [...new Set(picked)].slice(0, 3);
-  } catch {
-    return heuristicTypes(wanted, types);
-  }
+export function exactCatalogType(wanted: string, types: CatalogType[]) {
+  const key = roomTypeKey(wanted);
+  if (!key) return null;
+  return types.find((row) => roomTypeKey(row.type) === key || roomTypeKey(row.code) === key) || null;
+}
+
+export function mappedCatalogType(wanted: string, types: CatalogType[], map: Record<string, string> = roomTypeMap) {
+  const key = roomTypeKey(wanted);
+  const target = Object.entries(map).find(([ota]) => roomTypeKey(ota) === key)?.[1] || "";
+  return target ? exactCatalogType(target, types) : null;
+}
+
+export function catalogTypeFor(wanted: string, types: CatalogType[]) {
+  return mappedCatalogType(wanted, types) || exactCatalogType(wanted, types);
+}
+
+export function unmappedRoomTypeText(wanted: string) {
+  return `OTA ghi "${wanted || "(không rõ)"}". Chưa có trong room-type-map.json, chọn phòng cụ thể bên dưới.`;
 }
 
 export async function createOpsBooking(token: string, draft: BookingDraft) {
@@ -452,19 +445,6 @@ function emptyDraft(): BookingDraft {
     statusLabel: "",
     roomTypeByNumber: {},
   };
-}
-
-function heuristicTypes(wanted: string, types: CatalogType[]) {
-  const words = wanted.toUpperCase().split(/[^A-Z0-9]+/).filter((word) => word.length > 2);
-  return types
-    .map((row) => ({
-      type: row.type,
-      score: words.filter((word) => row.type.toUpperCase().includes(word) || row.code.toUpperCase().includes(word)).length,
-    }))
-    .filter((row) => row.score > 0)
-    .sort((left, right) => right.score - left.score)
-    .slice(0, 3)
-    .map((row) => row.type);
 }
 
 export function preferBookingSource(primary: string, fallback: string) {
