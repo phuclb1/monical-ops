@@ -63,7 +63,11 @@ export const listActiveRoomSales = cache(async () => {
 
 export async function listRoomSalesOverlapping(from: string, toExclusive: string, statuses?: readonly string[]) {
   const db = await getDb();
-  const clauses: SQL[] = [lt(t.roomSales.checkIn, toExclusive), gt(t.roomSales.checkOut, from)];
+  const overlap = or(
+    and(lt(t.roomSales.checkIn, toExclusive), gt(t.roomSales.checkOut, from)),
+    and(eq(t.roomSales.checkIn, t.roomSales.checkOut), gte(t.roomSales.checkIn, from), lt(t.roomSales.checkIn, toExclusive)),
+  )!;
+  const clauses: SQL[] = [overlap];
   if (statuses?.length) clauses.push(inArray(t.roomSales.status, [...statuses]));
   return decorateSales(await db.select().from(t.roomSales).where(and(...clauses)));
 }
@@ -474,7 +478,10 @@ export async function salesGantt(from: string, toExclusive: string) {
   const days = datesUntil(from, toExclusive);
   const [rooms, sales] = await Promise.all([listRooms(), listRoomSalesOverlapping(from, toExclusive, GANTT_SALE_STATUSES)]);
   const active = sales.filter(
-    (sale) => isGanttSaleStatus(sale.status) && rangesOverlap(sale.checkIn, sale.checkOut, from, toExclusive),
+    (sale) =>
+      isGanttSaleStatus(sale.status) &&
+      (rangesOverlap(sale.checkIn, sale.checkOut, from, toExclusive) ||
+        (sale.checkIn === sale.checkOut && sale.checkIn >= from && sale.checkIn < toExclusive)),
   );
   const rows = rooms
     .slice()

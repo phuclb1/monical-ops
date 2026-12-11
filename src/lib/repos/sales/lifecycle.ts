@@ -8,7 +8,7 @@ import { addRefundSplit, bookingInflowSplit, bookingPayMethods, canSettleOtaDebt
 import type { SaleStatus, SessionUser } from "../../types";
 import { audit } from "../audit";
 import { bookingCheckinPaidReady } from "../../zalo-templates";
-import { dispatchCheckinPaidZalo } from "../../zalo-notify";
+import { dispatchBookingZalo, dispatchCheckinPaidZalo } from "../../zalo-notify";
 import { notifyBookingChange } from "./notify";
 import { syncBookingMoney } from "./money-sync";
 import { getBooking } from "./queries";
@@ -317,6 +317,7 @@ export async function cancelBooking(user: SessionUser, bookingId: string, asNoSh
     title: `${asNoShow ? "No-show" : "Hủy booking"} · ${booking.guestName}`,
     body: `${user.fullName} · ${active.length} phòng · ${booking.roomLabel}`,
   });
+  await dispatchBookingZalo(user.id, "booking_cancelled", booking.id).catch((error) => console.error("zalo booking", error));
   return booking.id;
 }
 
@@ -446,4 +447,5 @@ export async function cancelRoomSale(user: SessionUser, id: string, asNoShow = f
     title: `${asNoShow ? "No-show" : "Hủy phòng"} · ${before.guestName}`,
     body: `${user.fullName}`,
   });
+  await dispatchBookingZalo(user.id, "booking_cancelled", bookingId).catch((error) => console.error("zalo booking", error));
 }

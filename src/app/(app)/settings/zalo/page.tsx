@@ -24,6 +24,7 @@ const SAVED: Record<string, string> = {
   "booking-created": "Đã lưu tin booking mới.",
   "booking-updated": "Đã lưu tin sửa booking.",
   "booking-checkin-paid": "Đã lưu tin check-in đã thu đủ.",
+  "booking-cancelled": "Đã lưu tin hủy booking.",
   "money-in": "Đã lưu tin tiền về.",
   test: "Đã xếp tin vào hàng gửi. Máy Windows sẽ gửi.",
   cleared: "Đã xóa phiên Zalo.",
@@ -35,6 +36,7 @@ const EVENT_LABEL = {
   booking_created: "khi có booking mới",
   booking_updated: "khi sửa booking",
   booking_checkin_paid: "khi khách check-in và đã thu đủ tiền",
+  booking_cancelled: "khi hủy booking",
   money_in: "khi có tiền về tài khoản công ty",
 } as const;
 

@@ -116,6 +116,7 @@ export function rangeOpen(row: GanttRow, start: number, nights: number, exceptId
     if (bar.sale.id === exceptId) continue;
     const a = Math.max(0, bar.nightStart);
     const b = Math.min(dayCount, bar.nightEnd);
+    if (b <= a) continue;
     if (start < b && end > a) return false;
   }
   return true;

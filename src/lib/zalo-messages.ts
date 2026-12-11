@@ -61,6 +61,15 @@ export const ZALO_MESSAGE_DEFS = [
     template: "Đã check-in và thu đủ {{ma}}\nKhách: {{khach}}\nPhòng: {{phong}}\nNhận {{nhan}} · trả {{tra}}\nĐã thu: {{daThu}}\nNgười check-in: {{checkinBoi}}\nNgười thu đủ: {{thuBoi}}",
   },
   {
+    id: "booking-cancelled",
+    name: "Hủy booking",
+    kind: "trigger" as const,
+    event: "booking_cancelled" as const,
+    group: "booking" as const,
+    fields: "{{ma}} {{khach}} {{phong}} {{nhan}} {{tra}} {{huyBoi}}",
+    template: "Đã hủy booking {{ma}}\nKhách: {{khach}}\nPhòng: {{phong}}\nNhận {{nhan}} · trả {{tra}}\nNgười hủy: {{huyBoi}}",
+  },
+  {
     id: "money-in",
     name: "Tiền về",
     kind: "trigger" as const,
@@ -98,7 +107,7 @@ const PREVIOUS_MESSAGE_TEMPLATES: Record<string, string[]> = {
   ],
 };
 
-export type ZaloMessageEvent = "booking_created" | "booking_updated" | "booking_checkin_paid" | "money_in";
+export type ZaloMessageEvent = "booking_created" | "booking_updated" | "booking_checkin_paid" | "booking_cancelled" | "money_in";
 
 export type ZaloMessage = {
   id: string;
@@ -208,6 +217,7 @@ function ensureActorLines(id: string, template: string) {
     if (!/\{\{\s*checkinBoi\s*\}\}/.test(text)) text = `${text}\nNgười check-in: {{checkinBoi}}`;
     if (!/\{\{\s*thuBoi\s*\}\}/.test(text)) text = `${text}\nNgười thu đủ: {{thuBoi}}`;
   }
+  if (id === "booking-cancelled" && !/\{\{\s*huyBoi\s*\}\}/.test(text)) text = `${text}\nNgười hủy: {{huyBoi}}`;
   return text;
 }
 

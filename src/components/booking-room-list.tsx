@@ -207,7 +207,16 @@ function RoomStay({
           <PendingSubmit pendingLabel="Đang nhận phòng...">Check in</PendingSubmit>
         </form>
       ) : null}
-      {canOut ? <BookingCheckoutButton bookingId={bookingId} saleId={row.id} due={checkoutDue} /> : null}
+      {canOut ? (
+        <BookingCheckoutButton
+          bookingId={bookingId}
+          saleId={row.id}
+          due={checkoutDue}
+          today={today}
+          checkOut={row.checkOut}
+          roomNumber={row.room?.number}
+        />
+      ) : null}
       {canOpenAgain ? (
         <form action={reopenBookingRoomAction}>
           <input type="hidden" name="bookingId" value={bookingId} />

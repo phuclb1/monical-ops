@@ -49,6 +49,11 @@ test("nhóm và tin đọc từ cấu hình cũ khi chưa có bản mới", () =
   assert.match(checkinPaid?.template || "", /Đã check-in và thu đủ \{\{ma\}\}/);
   assert.match(checkinPaid?.template || "", /Người check-in: \{\{checkinBoi\}\}/);
   assert.match(checkinPaid?.template || "", /Người thu đủ: \{\{thuBoi\}\}/);
+  const cancelled = messages.find((item) => item.id === "booking-cancelled");
+  assert.equal(cancelled?.event, "booking_cancelled");
+  assert.equal(cancelled?.group, "booking");
+  assert.match(cancelled?.template || "", /Đã hủy booking \{\{ma\}\}/);
+  assert.match(cancelled?.template || "", /Người hủy: \{\{huyBoi\}\}/);
   const moneyIn = messages.find((item) => item.id === "money-in");
   assert.equal(moneyIn?.event, "money_in");
   assert.equal(moneyIn?.group, "accounting");

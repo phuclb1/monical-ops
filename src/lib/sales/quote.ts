@@ -147,6 +147,15 @@ export function bookingQuote<T extends QuoteLineInput>(rooms: T[]) {
 export function ganttSpan(checkIn: string, checkOut: string, from: string, days: number) {
   const checkInCol = nightsBetween(from, checkIn);
   const checkOutCol = nightsBetween(from, checkOut);
+  if (checkInCol === checkOutCol) {
+    if (checkInCol < 0 || checkInCol >= days) return null;
+    return {
+      start: checkInCol + 0.5,
+      end: Math.min(days, checkInCol + 1),
+      nightStart: checkInCol,
+      nightEnd: checkInCol,
+    };
+  }
   const start = Math.max(0, checkInCol + 0.5);
   const end = Math.min(days, checkOutCol + 0.5);
   const nightStart = Math.max(0, checkInCol);

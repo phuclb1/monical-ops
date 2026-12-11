@@ -131,6 +131,7 @@ export function bookingZaloVars(input: {
   handledBy?: string;
   checkedInBy?: string;
   collectedBy?: string;
+  cancelledBy?: string;
   collected?: number;
   checkIn: string;
   checkOut: string;
@@ -174,6 +175,7 @@ export function bookingZaloVars(input: {
     xuLy: input.handledBy || "—",
     checkinBoi: input.checkedInBy || "—",
     thuBoi: input.collectedBy || "—",
+    huyBoi: input.cancelledBy || "—",
     daThu: formatVnd(input.collected ?? input.deposit),
   };
 }

@@ -124,12 +124,14 @@ export async function dispatchBookingZalo(actorId: string, event: ZaloMessageEve
   const editorId = event === "booking_updated" ? requesterId || actorId : "";
   const approverId = event === "booking_updated" && requesterId ? actorId : "";
   const handlerId = event === "booking_checkin_paid" ? actorId : "";
+  const cancellerId = event === "booking_cancelled" ? actorId : "";
   const paidNames = event === "booking_checkin_paid" ? await checkinPaidNames(booking) : null;
-  const [createdBy, editedBy, approvedBy, handledBy, edits] = await Promise.all([
+  const [createdBy, editedBy, approvedBy, handledBy, cancelledBy, edits] = await Promise.all([
     staffName(creatorId),
     staffName(editorId),
     staffName(approverId),
     staffName(handlerId),
+    staffName(cancellerId),
     event === "booking_updated" ? recentEditText(bookingId, actorId) : Promise.resolve(""),
   ]);
   const source = SALE_SOURCE_LABEL[booking.source as SaleSource] || booking.source;
@@ -176,6 +178,7 @@ export async function dispatchBookingZalo(actorId: string, event: ZaloMessageEve
     handledBy,
     checkedInBy: paidNames?.checkinBy,
     collectedBy: paidNames?.paidBy,
+    cancelledBy,
     collected: booking.deposit,
     edited: edits,
     checkIn: booking.checkIn,
@@ -310,6 +313,7 @@ export async function sendMessagePreview(actorId: string, messageId: string) {
           handledBy: "Ngân Lễ tân",
           checkedInBy: "Ngân Lễ tân",
           collectedBy: "Minh Quản lý",
+          cancelledBy: "Minh Quản lý",
           collected: 1_800_000,
           edited: "Ngày nhận phòng: 29/09/2026 → 30/09/2026",
           checkIn: today,

@@ -95,6 +95,9 @@ test("ganttSpan clips to the visible window", () => {
   assert.equal(span.nightStart, 1);
   assert.equal(span.nightEnd, 3);
   assert.equal(ganttSpan("2026-09-10", "2026-09-11", "2026-09-19", 7), null);
+  const sameDay = ganttSpan("2026-09-20", "2026-09-20", "2026-09-19", 7);
+  assert.deepEqual(sameDay, { start: 1.5, end: 2, nightStart: 1, nightEnd: 1 });
+  assert.equal(ganttSpan("2026-09-18", "2026-09-18", "2026-09-19", 7), null);
 });
 
 test("catalogRate uses weekendRate on holiday/weekend nights", () => {
