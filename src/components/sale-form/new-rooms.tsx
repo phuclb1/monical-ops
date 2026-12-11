@@ -17,7 +17,6 @@ export function SaleFormRooms(props: {
   roomIds: string[];
   toggleRoom: (id: string) => void;
   selectedRooms: Room[];
-  filteredRooms: Room[];
   setRoomIds: (value: string[] | ((prev: string[]) => string[])) => void;
   sharedStay: StayDates;
   setStay: (roomId: string, patch: Partial<StayDates>) => void;
@@ -48,7 +47,6 @@ export function SaleFormRooms(props: {
     roomIds,
     toggleRoom,
     selectedRooms,
-    filteredRooms,
     setRoomIds,
     sharedStay,
     setStay,
@@ -121,10 +119,14 @@ export function SaleFormRooms(props: {
             }}
           >
             <option value="">Chọn phòng</option>
-            {filteredRooms.map((room) => (
-              <option key={room.id} value={room.id}>
-                {room.type} · P.{room.number}
-              </option>
+            {typeGroups.map((group) => (
+              <optgroup key={group.type} label={group.type}>
+                {group.rooms.map((room) => (
+                  <option key={room.id} value={room.id}>
+                    {room.type} · P.{room.number}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </Field>

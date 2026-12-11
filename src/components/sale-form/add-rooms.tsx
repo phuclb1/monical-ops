@@ -2,15 +2,17 @@
 
 import { useMemo, useState } from "react";
 import { PendingSubmit } from "@/components/pending-submit";
-import { groupRoomsByType, type Room } from "./shared";
+import { groupRoomsByType, type Room, type RoomType } from "./shared";
 
 export function AddBookingRoomsForm({
   action,
   rooms,
+  types = [],
   saleId,
 }: {
   action: (formData: FormData) => void | Promise<void>;
   rooms: Room[];
+  types?: RoomType[];
   saleId: string;
 }) {
   const [roomIds, setRoomIds] = useState<string[]>([]);
@@ -20,7 +22,7 @@ export function AddBookingRoomsForm({
     if (!q) return rooms;
     return rooms.filter((room) => `p.${room.number} ${room.number} ${room.type}`.toLowerCase().includes(q));
   }, [rooms, query]);
-  const groups = groupRoomsByType(filtered, []);
+  const groups = groupRoomsByType(filtered, types);
   return (
     <form action={action} className="space-y-3">
       <input type="hidden" name="id" value={saleId} />

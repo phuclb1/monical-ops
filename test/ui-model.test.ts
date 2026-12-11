@@ -43,6 +43,24 @@ test("sale-form shared: discount parse, grouping, occupancy", () => {
       ["Deluxe", ["202"]],
     ],
   );
+  const groupedByPrice = groupRoomsByType(
+    [
+      { id: "1", number: "301", type: "Suite" },
+      { id: "2", number: "101", type: "Standard" },
+      { id: "3", number: "201", type: "Deluxe" },
+      { id: "4", number: "401", type: "Unpriced" },
+    ],
+    [
+      { name: "Suite", sortOrder: 1, baseRate: 1_500_000, weekendRate: 1_800_000 },
+      { name: "Deluxe", sortOrder: 2, baseRate: 900_000, weekendRate: 1_100_000 },
+      { name: "Standard", sortOrder: 3, baseRate: 600_000, weekendRate: 700_000 },
+      { name: "Unpriced", sortOrder: 0, baseRate: 0, weekendRate: 0 },
+    ],
+  );
+  assert.deepEqual(
+    groupedByPrice.map((row) => row.type),
+    ["Standard", "Deluxe", "Suite", "Unpriced"],
+  );
   assert.equal(
     roomOpen("r1", "2026-09-19", "2026-09-21", [{ roomId: "r1", checkIn: "2026-09-20", checkOut: "2026-09-22" }]),
     false,

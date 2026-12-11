@@ -29,8 +29,14 @@ export function parseDiscountState(kind?: string | null, value?: number | null):
   return emptyDiscount();
 }
 
+function roomTypePrice(type?: RoomType) {
+  if (!type) return Number.POSITIVE_INFINITY;
+  const rate = type.baseRate > 0 ? type.baseRate : type.weekendRate;
+  return rate > 0 ? rate : Number.POSITIVE_INFINITY;
+}
+
 export function groupRoomsByType(rooms: Room[], types: RoomType[]) {
-  const order = new Map(types.map((type, index) => [type.name, type.sortOrder || index]));
+  const byName = new Map(types.map((type, index) => [type.name, { type, index }]));
   const groups = new Map<string, Room[]>();
   for (const room of rooms) {
     const list = groups.get(room.type) || [];
@@ -38,7 +44,17 @@ export function groupRoomsByType(rooms: Room[], types: RoomType[]) {
     groups.set(room.type, list);
   }
   return [...groups.entries()]
-    .sort((a, b) => (order.get(a[0]) ?? 999) - (order.get(b[0]) ?? 999) || a[0].localeCompare(b[0]))
+    .sort((a, b) => {
+      const ta = byName.get(a[0]);
+      const tb = byName.get(b[0]);
+      const priceDiff = roomTypePrice(ta?.type) - roomTypePrice(tb?.type);
+      if (priceDiff !== 0) return priceDiff;
+      const weekendDiff = (ta?.type.weekendRate ?? Number.POSITIVE_INFINITY) - (tb?.type.weekendRate ?? Number.POSITIVE_INFINITY);
+      if (weekendDiff !== 0) return weekendDiff;
+      const orderDiff = (ta ? ta.type.sortOrder || ta.index : 999) - (tb ? tb.type.sortOrder || tb.index : 999);
+      if (orderDiff !== 0) return orderDiff;
+      return a[0].localeCompare(b[0]);
+    })
     .map(([type, items]) => ({ type, rooms: items.sort((a, b) => a.number.localeCompare(b.number)) }));
 }
 

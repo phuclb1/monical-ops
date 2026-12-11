@@ -441,7 +441,7 @@ export default async function BookingDetailPage({
                   {user.role === "reception_lead" ? "Thêm phòng cần quản lý duyệt." : "Thêm phòng cần trưởng lễ tân hoặc quản lý duyệt."}
                 </p>
               ) : null}
-              <AddBookingRoomsForm action={addRoomsToBookingAction} rooms={extraRooms} saleId={firstActive.id} />
+              <AddBookingRoomsForm action={addRoomsToBookingAction} rooms={extraRooms} types={types} saleId={firstActive.id} />
             </Fold>
           ) : null}
 

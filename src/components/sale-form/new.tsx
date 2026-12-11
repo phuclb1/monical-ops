@@ -477,7 +477,6 @@ export function SaleForm({
         roomIds={activeRoomIds}
         toggleRoom={toggleRoom}
         selectedRooms={selectedRooms}
-        filteredRooms={filteredRooms}
         setRoomIds={setRoomIds}
         sharedStay={sharedStay}
         setStay={setStay}
