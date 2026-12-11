@@ -24,6 +24,7 @@ import {
   Sparkles,
   Wallet,
   LayoutDashboard,
+  SearchCheck,
   Settings,
 } from "lucide-react";
 import clsx from "clsx";
@@ -58,6 +59,7 @@ const ICONS: Record<string, typeof CalendarDays> = {
   "/roster": CalendarDays,
   "/rooms/manage": Tag,
   "/notifications": Bell,
+  "/kiem-tra-phong": SearchCheck,
   "/settings": Settings,
 };
 
@@ -80,7 +82,15 @@ export function BottomNav({ items = PRIMARY_NAV }: { items?: readonly { href: st
       <ul
         className={clsx(
           "mx-auto grid max-w-md px-1 pt-1",
-          items.length <= 2 ? "grid-cols-2" : items.length === 3 ? "grid-cols-3" : items.length === 4 ? "grid-cols-4" : "grid-cols-5",
+          items.length <= 2
+            ? "grid-cols-2"
+            : items.length === 3
+              ? "grid-cols-3"
+              : items.length === 4
+                ? "grid-cols-4"
+                : items.length === 5
+                  ? "grid-cols-5"
+                  : "grid-cols-6",
         )}
       >
         {items.map((item) => {

@@ -13,6 +13,7 @@ export const MANAGER_NAV = [
   { href: "/sales/bookings", label: "Đặt phòng" },
   { href: "/sales", label: "Sơ đồ" },
   { href: "/reports", label: "Báo cáo" },
+  { href: "/kiem-tra-phong", label: "Kiểm tra" },
   { href: "/more", label: "Thêm" },
 ] as const;
 

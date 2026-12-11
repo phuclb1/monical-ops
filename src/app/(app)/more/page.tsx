@@ -23,6 +23,7 @@ const SECTIONS = [
     links: [
       { href: "/sales", label: "Sơ đồ phòng — trống / giữ / nhận", show: (r: Parameters<typeof can>[0]) => can(r, "manageSales") },
       { href: "/sales/bookings", label: "Đặt phòng — booking / nhiều phòng", show: (r: Parameters<typeof can>[0]) => can(r, "manageSales") },
+      { href: "/kiem-tra-phong", label: "Kiểm tra phòng trống — xem nhanh theo ngày", show: (r: Parameters<typeof can>[0]) => can(r, "manageSales") },
       { href: "/rooms/manage", label: "Hạng phòng — giá thường / lễ tết / sức chứa", show: (r: Parameters<typeof can>[0]) => can(r, "manageRooms") },
     ],
   },

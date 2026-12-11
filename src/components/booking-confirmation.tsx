@@ -52,8 +52,29 @@ function SheetHead() {
   );
 }
 
+function sortConfirmationRooms(rows: Booking["rooms"]) {
+  const minRateByType = new Map<string, number>();
+  for (const row of rows) {
+    const type = row.room?.type || "";
+    const current = minRateByType.get(type);
+    if (current === undefined || row.rate < current) minRateByType.set(type, row.rate);
+  }
+  return [...rows].sort((a, b) => {
+    const typeA = a.room?.type || "";
+    const typeB = b.room?.type || "";
+    const rateDiff = (minRateByType.get(typeA) ?? Number.POSITIVE_INFINITY) - (minRateByType.get(typeB) ?? Number.POSITIVE_INFINITY);
+    if (rateDiff !== 0) return rateDiff;
+    const typeDiff = typeA.localeCompare(typeB);
+    if (typeDiff !== 0) return typeDiff;
+    if (a.rate !== b.rate) return a.rate - b.rate;
+    const dateDiff = a.checkIn.localeCompare(b.checkIn);
+    if (dateDiff !== 0) return dateDiff;
+    return (a.room?.number || "").localeCompare(b.room?.number || "");
+  });
+}
+
 export function BookingConfirmation({ booking }: { booking: Booking }) {
-  const rooms = billableSaleRows(booking.rooms);
+  const rooms = sortConfirmationRooms(billableSaleRows(booking.rooms));
   const quote = bookingQuote(rooms);
   const code = bookingDisplayCode(booking);
   const guest = booking.guestName.toUpperCase();
