@@ -106,7 +106,7 @@ export default async function PublicRoomAvailabilityPage({
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold">{typeRow.type}</p>
                         <p className="mt-0.5 text-xs font-semibold text-[#1b7a4e]">
-                          Còn {typeRow.available}/{typeRow.total} phòng
+                          Còn {typeRow.available} phòng
                         </p>
                       </div>
                       <div className="shrink-0 text-right">
