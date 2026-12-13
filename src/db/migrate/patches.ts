@@ -279,4 +279,6 @@ export const SCHEMA_PATCHES = [
   "ALTER TABLE room_sales ADD COLUMN ota_bill INTEGER",
   "ALTER TABLE room_sales ADD COLUMN keep_revenue_on_cancel INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE room_sales ADD COLUMN source_email TEXT",
+  "ALTER TABLE room_sales ADD COLUMN source_email_image TEXT",
+  "ALTER TABLE zalo_outbox ADD COLUMN image TEXT",
 ];

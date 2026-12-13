@@ -46,6 +46,7 @@ export const roomSales = sqliteTable("room_sales", {
   pmsCode: text("pms_code"),
   notes: text("notes"),
   sourceEmail: text("source_email"),
+  sourceEmailImage: text("source_email_image"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
   createdBy: text("created_by"),

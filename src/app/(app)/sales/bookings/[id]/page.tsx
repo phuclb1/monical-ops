@@ -303,10 +303,19 @@ export default async function BookingDetailPage({
               </p>
             ) : null}
             {booking.notes ? <p className="mt-2 text-sm text-[#5c6665]">{booking.notes}</p> : null}
-            {booking.sourceEmail ? (
+            {booking.sourceEmailImage || booking.sourceEmail ? (
               <div className="mt-3">
                 <Fold title="Email gốc OTA">
-                  <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs text-[#5c6665]">{booking.sourceEmail}</pre>
+                  {booking.sourceEmailImage ? (
+                    <img
+                      src={`data:image/jpeg;base64,${booking.sourceEmailImage}`}
+                      alt="Screenshot email OTA"
+                      className="mx-auto max-h-[70vh] w-auto max-w-full rounded-lg border border-line"
+                    />
+                  ) : null}
+                  {booking.sourceEmail ? (
+                    <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs text-[#5c6665]">{booking.sourceEmail}</pre>
+                  ) : null}
                 </Fold>
               </div>
             ) : null}

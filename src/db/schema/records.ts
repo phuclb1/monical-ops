@@ -86,6 +86,7 @@ export const zaloOutbox = sqliteTable("zalo_outbox", {
   actorId: text("actor_id").notNull(),
   groupId: text("group_id").notNull(),
   body: text("body").notNull(),
+  image: text("image"),
   status: text("status").notNull(),
   attempts: integer("attempts").notNull().default(0),
   error: text("error"),

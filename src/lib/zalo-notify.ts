@@ -185,12 +185,13 @@ export async function dispatchBookingZalo(actorId: string, event: ZaloMessageEve
     checkOut: booking.checkOut,
     due: booking.due,
   });
+  const image = event === "booking_created" ? String(booking.sourceEmailImage || "").trim() : "";
   const [messages, groups] = await Promise.all([loadZaloMessages(), loadZaloGroups()]);
   for (const message of messages) {
     if (!message.enabled || message.kind !== "trigger" || message.event !== event) continue;
     const group = groups.find((item) => item.slot === message.group);
     if (!group?.groupId) continue;
-    await sendZaloToGroup(actorId, group.groupId, renderZaloTemplate(message.template, vars)).catch((error) => {
+    await sendZaloToGroup(actorId, group.groupId, renderZaloTemplate(message.template, vars), image).catch((error) => {
       console.error("zalo booking", error);
     });
   }

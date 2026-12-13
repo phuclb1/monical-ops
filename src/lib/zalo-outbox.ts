@@ -20,7 +20,7 @@ export function outboxStatusAfterFailure(attempts: number) {
   return attempts + 1 >= MAX_ATTEMPTS ? "failed" : "pending";
 }
 
-export async function enqueueZaloOutbox(actorId: string, groupId: string, body: string) {
+export async function enqueueZaloOutbox(actorId: string, groupId: string, body: string, image = "") {
   const db = await getDb();
   const id = nid();
   await db.insert(zaloOutbox).values({
@@ -28,6 +28,7 @@ export async function enqueueZaloOutbox(actorId: string, groupId: string, body: 
     actorId,
     groupId,
     body,
+    image: image.trim() || null,
     status: "pending",
     attempts: 0,
     createdAt: nowISO(),
@@ -78,7 +79,15 @@ export async function claimZaloOutbox() {
     const claimed = (
       await db.select().from(zaloOutbox).where(and(eq(zaloOutbox.id, row.id), eq(zaloOutbox.claimId, claimId))).limit(1)
     )[0];
-    if (claimed) jobs.push({ id: claimed.id, claimId, groupId: claimed.groupId, message: claimed.body });
+    if (claimed) {
+      jobs.push({
+        id: claimed.id,
+        claimId,
+        groupId: claimed.groupId,
+        message: claimed.body,
+        image: claimed.image || "",
+      });
+    }
   }
   return jobs;
 }

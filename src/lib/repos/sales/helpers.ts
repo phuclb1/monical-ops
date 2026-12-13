@@ -49,6 +49,7 @@ export type SaleInput = {
   pmsCode?: string;
   notes?: string;
   sourceEmail?: string;
+  sourceEmailImage?: string;
   checkinNow?: boolean;
   origin?: string;
   extras?: { typeId?: string; name?: string; qty?: number; unitPrice?: number }[];

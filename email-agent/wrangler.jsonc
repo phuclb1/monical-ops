@@ -14,5 +14,8 @@
     "EmailAgent": { "type": "durable-object", "storage": "sqlite" }
   },
   "send_email": [{ "name": "EMAIL" }],
-  "addresses": ["agent@monicalhoteldalat.com"]
+  "addresses": ["agent@monicalhoteldalat.com"],
+  "vars": {
+    "CF_ACCOUNT_ID": "da78f195addbb372088d2709c649895a"
+  }
 }

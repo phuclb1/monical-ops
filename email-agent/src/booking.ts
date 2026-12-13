@@ -37,6 +37,7 @@ export type BookingDraft = {
   pmsCode: string;
   notes: string;
   sourceEmail: string;
+  sourceEmailImage: string;
   breakfast: boolean;
   paymentNote: string;
   statusLabel: string;
@@ -182,6 +183,7 @@ export function extractBooking(mail: Mail): BookingDraft | null {
       .filter(Boolean)
       .join("\n"),
     sourceEmail: "",
+    sourceEmailImage: "",
     breakfast: /breakfast/i.test(`${benefits}\n${mail.text}`),
     paymentNote,
     statusLabel: codeIndex >= 0 ? lines[codeIndex + 1] || "" : "",
@@ -647,6 +649,7 @@ export async function createOpsBooking(token: string, draft: BookingDraft) {
       ...(draft.pmsCode ? { pmsCode: draft.pmsCode } : {}),
       notes: draft.notes,
       ...(draft.sourceEmail ? { sourceEmail: draft.sourceEmail } : {}),
+      ...(draft.sourceEmailImage ? { sourceEmailImage: draft.sourceEmailImage } : {}),
       deposit: 0,
       paymentMethod: "cash",
       ...(otaChannel(draft.source)
@@ -805,6 +808,7 @@ function emptyDraft(): BookingDraft {
     pmsCode: "",
     notes: "",
     sourceEmail: "",
+    sourceEmailImage: "",
     breakfast: false,
     paymentNote: "",
     statusLabel: "",

@@ -1,4 +1,5 @@
-import { appendFileSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Zalo, LoginQRCallbackEventType, ThreadType } from "zca-js";
@@ -97,9 +98,50 @@ async function reportJob(job, ok, result, error, credentials) {
   });
 }
 
+async function imageMetadataGetter(filePath) {
+  const data = readFileSync(filePath);
+  const size = jpegSize(data) || pngSize(data) || { width: 390, height: 844 };
+  return { width: size.width, height: size.height, size: data.length };
+}
+
+function jpegSize(data) {
+  if (data.length < 4 || data[0] !== 0xff || data[1] !== 0xd8) return null;
+  let offset = 2;
+  while (offset + 9 < data.length) {
+    if (data[offset] !== 0xff) break;
+    const marker = data[offset + 1];
+    const length = (data[offset + 2] << 8) + data[offset + 3];
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      return { height: (data[offset + 5] << 8) + data[offset + 6], width: (data[offset + 7] << 8) + data[offset + 8] };
+    }
+    offset += 2 + length;
+  }
+  return null;
+}
+
+function pngSize(data) {
+  if (data.length < 24) return null;
+  if (data[0] !== 0x89 || data[1] !== 0x50 || data[2] !== 0x4e || data[3] !== 0x47) return null;
+  return {
+    width: (data[16] << 24) + (data[17] << 16) + (data[18] << 8) + data[19],
+    height: (data[20] << 24) + (data[21] << 16) + (data[22] << 8) + data[23],
+  };
+}
+
+function writeTempImage(base64) {
+  const raw = String(base64 || "").replace(/^data:image\/\w+;base64,/, "");
+  if (!raw) return "";
+  const bytes = Buffer.from(raw, "base64");
+  if (!bytes.length) return "";
+  const ext = bytes[0] === 0xff ? "jpg" : "png";
+  const path = join(tmpdir(), `monical-zalo-${Date.now()}-${Math.random().toString(16).slice(2)}.${ext}`);
+  writeFileSync(path, bytes);
+  return path;
+}
+
 async function session(credentials) {
   if (api) return api;
-  const zalo = new Zalo({ logging: false, checkUpdate: false });
+  const zalo = new Zalo({ logging: false, checkUpdate: false, imageMetadataGetter });
   api = await zalo.login({
     imei: credentials.imei,
     userAgent: credentials.userAgent,
@@ -117,7 +159,26 @@ async function freshCookies(credentials) {
 
 async function sendJob(credentials, job) {
   const current = await session(credentials);
-  await current.sendMessage(job.message, job.groupId, ThreadType.Group);
+  const imagePath = job.image ? writeTempImage(job.image) : "";
+  try {
+    if (imagePath) {
+      await current.sendMessage(
+        { msg: job.message || " ", attachments: [imagePath] },
+        job.groupId,
+        ThreadType.Group,
+      );
+    } else {
+      await current.sendMessage(job.message, job.groupId, ThreadType.Group);
+    }
+  } finally {
+    if (imagePath) {
+      try {
+        unlinkSync(imagePath);
+      } catch {
+        // temp file cleanup is best-effort
+      }
+    }
+  }
   return freshCookies(credentials);
 }
 

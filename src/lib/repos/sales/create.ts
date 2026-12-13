@@ -131,6 +131,7 @@ export async function createRoomSale(user: SessionUser, data: SaleInput) {
       pmsCode,
       notes: data.notes?.trim() || null,
       sourceEmail: data.sourceEmail?.trim() || null,
+      sourceEmailImage: data.sourceEmailImage?.trim() || null,
       createdAt: now,
       updatedAt: now,
       createdBy: user.id,

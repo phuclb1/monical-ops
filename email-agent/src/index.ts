@@ -59,6 +59,7 @@ import {
   sameSecret,
   sendTelegram,
 } from "./telegram";
+import { screenshotEmailHtml } from "./screenshot";
 import { parseWebsiteBooking, websiteAuthorized, websiteCors, type WebsiteBookingInput } from "./website";
 
 type ChatRow = { chat_id: string };
@@ -88,6 +89,7 @@ export class EmailAgent extends Agent<Env> {
     const parsed = await PostalMime.parse(await email.getRaw());
     const subject = parsed.subject ?? "";
     const text = plainText(parsed.text, parsed.html);
+    const html = parsed.html || "";
     const mail = { subject, text };
     const kind = !isAgodaMail(mail) ? "skip" : isCancelBooking(mail) ? "cancel" : isNewBooking(mail) ? "new" : "skip";
     console.log(JSON.stringify({ from: email.from, to: email.to, subject, kind }));
@@ -129,7 +131,19 @@ export class EmailAgent extends Agent<Env> {
       : extracted;
     if (draft) {
       draft.sourceEmail = captureSourceEmail({ from: email.from, to: email.to, subject, text });
-      console.log(JSON.stringify({ ...bookingParseLog("new", draft), sourceEmailChars: draft.sourceEmail.length }));
+      draft.sourceEmailImage = html
+        ? await screenshotEmailHtml(html, this.env as Env & { CF_ACCOUNT_ID?: string; CF_API_TOKEN?: string }).catch((error) => {
+            console.log(JSON.stringify({ screenshot: false, error: error instanceof Error ? error.message : "throw" }));
+            return "";
+          })
+        : "";
+      console.log(
+        JSON.stringify({
+          ...bookingParseLog("new", draft),
+          sourceEmailChars: draft.sourceEmail.length,
+          sourceEmailImageChars: draft.sourceEmailImage.length,
+        }),
+      );
     }
     if (!draft?.guestName || !draft.checkIn || !draft.checkOut) {
       await this.fanout(forwardMessage({ from: email.from, to: email.to, subject, text }));

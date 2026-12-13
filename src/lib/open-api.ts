@@ -99,6 +99,7 @@ export type OpenBooking = {
   children: number;
   notes: string | null;
   sourceEmail: string | null;
+  sourceEmailImage: string | null;
   total: number;
   deposit: number;
   rooms: OpenBookingRoom[];
@@ -156,6 +157,7 @@ export function serializeOpenBooking(booking: BookingView): OpenBooking {
     children: booking.children,
     notes: booking.notes,
     sourceEmail: booking.sourceEmail || null,
+    sourceEmailImage: booking.sourceEmailImage || null,
     total: booking.total,
     deposit: booking.deposit,
     rooms: booking.rooms.map((row) => ({
@@ -249,6 +251,7 @@ export type OpenBookingCreateDraft = {
   channelCode: string;
   notes: string;
   sourceEmail: string;
+  sourceEmailImage: string;
   deposit: number;
   paymentMethod: string;
   invoiceRequested: boolean;
@@ -289,6 +292,7 @@ export function parseOpenBookingCreate(body: unknown): OpenBookingCreateDraft {
     channelCode: "",
     notes: text(record.notes),
     sourceEmail: text(record.sourceEmail).slice(0, 120_000),
+    sourceEmailImage: text(record.sourceEmailImage).slice(0, 900_000),
     deposit: moneyOf(record.deposit),
     paymentMethod: text(record.paymentMethod) || "cash",
     invoiceRequested: Boolean(record.invoiceRequested),
@@ -384,6 +388,7 @@ export async function openSaleInputFromDraft(draft: OpenBookingCreateDraft): Pro
     pmsCode: draft.pmsCode,
     notes: draft.notes,
     ...(draft.sourceEmail ? { sourceEmail: draft.sourceEmail } : {}),
+    ...(draft.sourceEmailImage ? { sourceEmailImage: draft.sourceEmailImage } : {}),
     ...(draft.otaCommissionValue ? { otaCommissionKind: draft.otaCommissionKind, otaCommissionValue: draft.otaCommissionValue } : {}),
     ...(draft.otaTotal != null ? { otaTotal: draft.otaTotal } : {}),
   };
