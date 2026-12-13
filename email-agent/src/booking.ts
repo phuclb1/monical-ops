@@ -4,6 +4,12 @@ export const OPS_BASE = "https://platform.monicalhoteldalat.com";
 
 const ROOM_TYPE_LINE = /^(standard|deluxe|superior|suite|villa|senior|family|gia dinh|dorm(?:itory)?|triple|twin|vip)\b/;
 
+export type DraftRoom = {
+  roomType: string;
+  adults: number;
+  children: number;
+};
+
 export type BookingDraft = {
   id: string;
   guestName: string;
@@ -15,6 +21,9 @@ export type BookingDraft = {
   checkOut: string;
   roomType: string;
   roomNumber: string;
+  roomNumbers: string[];
+  roomCount: number;
+  rooms: DraftRoom[];
   adults: number;
   children: number;
   rate: number;
@@ -23,8 +32,11 @@ export type BookingDraft = {
   otaTotal: number;
   commission: number;
   commissionKind: "amount" | "percent";
+  debt: number;
+  cancellationCharge: number;
   pmsCode: string;
   notes: string;
+  sourceEmail: string;
   breakfast: boolean;
   paymentNote: string;
   statusLabel: string;
@@ -38,7 +50,9 @@ function mailHead(mail: Mail) {
 }
 
 export function isCancelBooking(mail: Mail) {
-  return /cancel(?:led|lation)?\s+booking|booking\s+(?:has been\s+)?cancel|hủy\s+đặt\s+phòng|huỷ\s+đặt\s+phòng|đặt phòng đã (?:bị\s+)?(?:hủy|huỷ)/i.test(mailHead(mail));
+  return /agoda booking id\s+\d+\s*-\s*cancelled\b|cancel(?:led|lation)?\s+booking|booking\s+(?:has been\s+)?cancel|hủy\s+đặt\s+phòng|huỷ\s+đặt\s+phòng|đặt phòng đã (?:bị\s+)?(?:hủy|huỷ)/i.test(
+    mailHead(mail),
+  );
 }
 
 export function isBookingChange(mail: Mail) {
@@ -47,7 +61,7 @@ export function isBookingChange(mail: Mail) {
 
 export function isNewBooking(mail: Mail) {
   if (isCancelBooking(mail) || isBookingChange(mail)) return false;
-  return /new booking|mã đặt phòng/i.test(mailHead(mail));
+  return /agoda booking id\s+\d+\s*-\s*confirmed\b|new booking|mã đặt phòng/i.test(mailHead(mail));
 }
 
 export function isAgodaMail(mail: Mail) {
@@ -64,29 +78,84 @@ export function extractBooking(mail: Mail): BookingDraft | null {
     .split(/\n+/)
     .map((line) => line.trim())
     .filter(Boolean);
-  const dates = [...mail.text.matchAll(/(\d{1,2})\s+tháng\s+(\d{1,2}),?\s+(\d{4})/gi)].map((match) =>
-    isoDate(Number(match[3]), Number(match[2]), Number(match[1])),
-  );
-  const code = mail.text.match(/Mã đặt phòng:\s*(\S+)/)?.[1] || subjectCode(mail.subject);
+  const stay = parseStayDates(mail.subject, mail.text);
+  const code =
+    mail.text.match(/Mã đặt phòng:\s*(\S+)/i)?.[1] ||
+    mail.text.match(/Booking ID\s*:?\s*(\d+)/i)?.[1] ||
+    subjectCode(mail.subject);
   const codeIndex = lines.findIndex((line) => code && line.includes(code));
   const partyIndex = lines.findIndex((line) => /khách/.test(line) && /phòng/.test(line));
-  const guestEmail = lines.find((line) => /@/.test(line) && !/maccaldalathotel@gmail\.com/i.test(line)) || "";
+  const guestEmail =
+    lines.find((line) => /@/.test(line) && !/maccaldalathotel@gmail\.com|adminmaccal@gmail\.com|agent@monicalhoteldalat\.com/i.test(line)) ||
+    "";
   const emailIndex = guestEmail ? lines.indexOf(guestEmail) : -1;
-  const benefits = mail.text.match(/Benefits:\s*([^\n]+)/)?.[1]?.trim() || "";
-  const requests = mail.text.match(/Requests:\s*([^\n]+)/)?.[1]?.trim() || "";
-  const paymentNote = mail.text.match(/Payment Collect:\s*([^\n]+)/i)?.[1]?.trim() || (emailIndex >= 0 ? lines[emailIndex + 2] || "" : "");
-  const roomType = lines.find((line) => ROOM_TYPE_LINE.test(roomTypeKey(line))) || "";
-  const adults = Number(mail.text.match(/Người lớn\s+(\d+)/)?.[1] || mail.text.match(/(\d+)\s+khách/)?.[1] || 1);
-  const children = Number(mail.text.match(/Trẻ em\s+(\d+)/)?.[1] || 0);
-  const checkIn = dates[0] || "";
-  const checkOut = dates[1] || "";
+  const benefits = mail.text.match(/Benefits:\s*([^\n]+)/i)?.[1]?.trim() || "";
+  const requests = mail.text.match(/Requests:\s*([^\n]+)/i)?.[1]?.trim() || "";
+  const paymentNote =
+    labeledValue(lines, "Payment Collect") ||
+    labeledValue(lines, "Payment Details") ||
+    (emailIndex >= 0 ? lines[emailIndex + 2] || "" : "");
+  const rooms = extractRooms(lines, mail.text).map((row) => ({ ...row, roomType: cleanRoomType(row.roomType) }));
+  const roomType = cleanRoomType(rooms[0]?.roomType || lines.find((line) => ROOM_TYPE_LINE.test(roomTypeKey(line))) || "");
+  const adults = Number(
+    labeledNumber(lines, "Number of Adults") ||
+      mail.text.match(/Người lớn\s+(\d+)/i)?.[1] ||
+      mail.text.match(/(\d+)\s+khách/i)?.[1] ||
+      rooms.reduce((sum, row) => sum + row.adults, 0) ||
+      1,
+  );
+  const children = Number(
+    labeledNumber(lines, "Number of Children") ||
+      mail.text.match(/Trẻ em\s+(\d+)/i)?.[1] ||
+      rooms.reduce((sum, row) => sum + row.children, 0) ||
+      0,
+  );
+  const roomCount = Math.max(
+    labeledNumber(lines, "Number of Rooms") || labeledNumber(lines, "Số phòng") || 0,
+    rooms.length,
+    1,
+  );
   const nightLines = nightlyPrices(lines);
-  const total = labeledMoney(lines, "Tổng tiền") || labeledMoney(lines, "Tổng tạm tính");
-  const priced = roomPrice(nightLines, labeledMoney(lines, "Giá đêm") || labeledMoney(lines, "Giá phòng"), total, checkIn, checkOut, mail.text);
+  const stayDates = stayFromNights(stay.checkIn, stay.checkOut, nightLines);
+  const checkIn = stayDates.checkIn;
+  const checkOut = stayDates.checkOut;
+  const total =
+    labeledMoney(lines, "Tổng tiền") ||
+    labeledMoney(lines, "Tổng tạm tính") ||
+    labeledMoney(lines, "Selling Amount") ||
+    labeledMoney(lines, "Reference sell rate") ||
+    labeledMoney(lines, "Reference Sell") ||
+    labeledMoney(lines, "Total Rate") ||
+    labeledMoney(lines, "Amount Payable") ||
+    labeledMoney(lines, "Booking Value") ||
+    moneyNearLabel(mail.text, "Reference sell rate");
+  const priced = roomPrice(
+    nightLines,
+    labeledMoney(lines, "Giá đêm") || labeledMoney(lines, "Giá phòng") || labeledMoney(lines, "Room Rate"),
+    total,
+    checkIn,
+    checkOut,
+    mail.text,
+  );
   const commission = labeledCommission(lines);
+  const cancellationCharge = labeledMoney(lines, "Cancellation Charge") || labeledMoney(lines, "Phí hủy") || labeledMoney(lines, "Phí huỷ");
+  const netRate = labeledMoney(lines, "Net rate") || moneyNearLabel(mail.text, "Net rate");
+  const debt = netRate || otaDebt(priced.total, commission);
+  const firstName = labeledValue(lines, "Customer First Name");
+  const lastName = labeledValue(lines, "Customer Last Name");
+  const guestName =
+    [firstName, lastName].filter(Boolean).join(" ").trim() ||
+    labeledValue(lines, "Guest Name") ||
+    labeledValue(lines, "Customer Name") ||
+    (partyIndex >= 0 ? lines[partyIndex + 1] || "" : "");
+  const listedRooms = rooms.length ? rooms : roomType ? [{ roomType, adults: adults || 1, children: children || 0 }] : [];
+  const expandedRooms =
+    listedRooms.length === 1 && roomCount > 1
+      ? Array.from({ length: roomCount }, () => ({ ...listedRooms[0] }))
+      : listedRooms;
   return {
     id: "",
-    guestName: partyIndex >= 0 ? lines[partyIndex + 1] || "" : "",
+    guestName,
     guestEmail,
     guestPhone: "",
     source: channel(emailIndex >= 0 ? lines[emailIndex + 1] || "" : mail.subject),
@@ -95,6 +164,9 @@ export function extractBooking(mail: Mail): BookingDraft | null {
     checkOut,
     roomType,
     roomNumber: "",
+    roomNumbers: [],
+    roomCount,
+    rooms: expandedRooms,
     adults: Number.isFinite(adults) && adults > 0 ? adults : 1,
     children: Number.isFinite(children) && children > 0 ? children : 0,
     rate: priced.rate,
@@ -103,16 +175,83 @@ export function extractBooking(mail: Mail): BookingDraft | null {
     otaTotal: priced.otaTotal,
     commission: commission.value,
     commissionKind: commission.kind,
+    debt,
+    cancellationCharge,
     pmsCode: code,
     notes: [benefits && `Benefits: ${benefits}`, requests && `Requests: ${requests}`, paymentNote && `Thu: ${paymentNote}`]
       .filter(Boolean)
       .join("\n"),
-    breakfast: /breakfast/i.test(benefits),
+    sourceEmail: "",
+    breakfast: /breakfast/i.test(`${benefits}\n${mail.text}`),
     paymentNote,
     statusLabel: codeIndex >= 0 ? lines[codeIndex + 1] || "" : "",
     roomTypeByNumber: {},
   };
 }
+
+export function captureSourceEmail(mail: { from: string; to: string; subject: string; text: string }) {
+  return [
+    `From: ${mail.from}`,
+    `To: ${mail.to}`,
+    `Subject: ${mail.subject}`,
+    "",
+    mail.text.trim(),
+  ]
+    .join("\n")
+    .slice(0, 120_000);
+}
+
+export function bookingParseLog(kind: "new" | "cancel", draft: BookingDraft) {
+  if (kind === "cancel") {
+    return {
+      kind,
+      pmsCode: draft.pmsCode,
+      guestName: draft.guestName,
+      cancellationCharge: draft.cancellationCharge,
+      keepRevenue: draft.cancellationCharge > 0,
+      action: draft.cancellationCharge > 0 ? "cancel_keep_revenue" : "cancel",
+    };
+  }
+  return {
+    kind,
+    pmsCode: draft.pmsCode,
+    guestName: draft.guestName,
+    checkIn: draft.checkIn,
+    checkOut: draft.checkOut,
+    total: draft.total,
+    roomCount: draft.roomCount,
+    rooms: draft.rooms.map((row) => row.roomType),
+    commission: draft.commission,
+    commissionKind: draft.commissionKind,
+    debt: draft.debt,
+  };
+}
+
+const BOOKING_JSON_SCHEMA = `{
+  "isNewBooking": true,
+  "isCancelBooking": false,
+  "guestName": "",
+  "guestEmail": "",
+  "guestPhone": "",
+  "source": "agoda",
+  "checkIn": "YYYY-MM-DD",
+  "checkOut": "YYYY-MM-DD",
+  "roomCount": 1,
+  "rooms": [{ "roomType": "", "adults": 1, "children": 0 }],
+  "adults": 1,
+  "children": 0,
+  "nightlyRate": 0,
+  "total": 0,
+  "commission": 0,
+  "commissionKind": "amount",
+  "debt": 0,
+  "cancellationCharge": 0,
+  "pmsCode": "",
+  "breakfast": false,
+  "paymentNote": "",
+  "notes": "",
+  "statusLabel": ""
+}`;
 
 export async function extractBookingWithModel(mail: Mail, apiKey: string, fallback: BookingDraft | null) {
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -122,30 +261,89 @@ export async function extractBookingWithModel(mail: Mail, apiKey: string, fallba
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: "gpt-4.1-mini",
-      temperature: 0,
+      model: "gpt-6-luna",
       response_format: { type: "json_object" },
       messages: [
         {
           role: "system",
-          content:
-            "Trích booking khách sạn từ email. Chỉ trả JSON với các khóa: isNewBooking, guestName, guestEmail, guestPhone, source, checkIn, checkOut, roomType, adults, children, nightlyRate, total, commission, commissionKind, pmsCode, breakfast, paymentNote, notes, statusLabel. checkIn và checkOut là YYYY-MM-DD. total là tổng bill (VND, số nguyên), không tính từ giá phòng. commission là hoa hồng nhập trực tiếp. commissionKind là amount hoặc percent. nightlyRate chỉ là giá một đêm khi email không có tổng bill. pmsCode là mã đặt phòng của kênh, không phải mã Ops. source là agoda, booking, traveloka, trip, expedia, airbnb, ezcloud hoặc ota. isNewBooking là true khi đây là đặt phòng mới.",
+          content: [
+            "You convert hotel OTA booking emails into one JSON object.",
+            "Return ONLY JSON matching this shape:",
+            BOOKING_JSON_SCHEMA,
+            "Rules:",
+            "- pmsCode = Agoda/Booking channel id (Booking ID), never an Ops code.",
+            "- checkIn/checkOut must be YYYY-MM-DD. checkOut is the leave date (day after the last charged night).",
+            "- total = Reference sell rate / Selling Amount / Tổng tiền (integer VND). Ignore .00 decimals.",
+            "- commission = absolute Commission/Compensation/Hoa hồng amount (integer VND). Negative signs mean amount commission, still positive number. commissionKind=amount unless clearly percent.",
+            "- debt = Net rate if present, else total - commission.",
+            "- cancellationCharge = Cancellation Charge integer VND; 0 means free cancel.",
+            "- roomCount and rooms[] must cover every room. roomType is the room name only, no adult/child counts.",
+            "- source is one of: agoda, booking, traveloka, trip, expedia, airbnb, ezcloud, ota.",
+            "- isCancelBooking true for CANCELLED mails; isNewBooking true for CONFIRMED/new booking mails.",
+            "- If a field is missing, use empty string, 0, false, or [].",
+          ].join("\n"),
         },
-        { role: "user", content: `Tiêu đề: ${mail.subject}\n\n${mail.text.slice(0, 6000)}` },
+        { role: "user", content: mailForModel(mail) },
       ],
     }),
   });
-  if (!response.ok) return fallback;
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    console.log(JSON.stringify({ model: "gpt-6-luna", ok: false, status: response.status, error: errText.slice(0, 300) }));
+    return fallback;
+  }
   const payload = (await response.json()) as { choices?: { message?: { content?: string } }[] };
   const raw = payload.choices?.[0]?.message?.content || "";
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(raw) as Record<string, unknown>;
   } catch {
+    console.log(JSON.stringify({ model: "gpt-6-luna", ok: false, error: "invalid_json" }));
     return fallback;
   }
-  if (parsed.isNewBooking === false) return null;
+  console.log(JSON.stringify({ model: "gpt-6-luna", ok: true, parsed: summarizeModelParse(parsed) }));
+  if (parsed.isCancelBooking === true) {
+    /* keep going; caller decides cancel vs new from mail kind */
+  } else if (parsed.isNewBooking === false) {
+    return null;
+  }
   const base = fallback || emptyDraft();
+  const modelRooms = Array.isArray(parsed.rooms)
+    ? parsed.rooms
+        .map((row) => {
+          const item = row && typeof row === "object" ? (row as Record<string, unknown>) : {};
+          const roomType = cleanRoomType(text(item.roomType));
+          if (!roomType) return null;
+          return {
+            roomType,
+            adults: numberOr(item.adults, 0),
+            children: numberOr(item.children, 0),
+          };
+        })
+        .filter((row): row is DraftRoom => Boolean(row))
+    : [];
+  const total = numberOr(parsed.total, 0) || base.total;
+  const commission = Math.abs(numberOr(parsed.commission, 0) || base.commission);
+  const commissionKind = text(parsed.commissionKind) === "percent" || (!numberOr(parsed.commission, 0) && base.commissionKind === "percent")
+    ? ("percent" as const)
+    : ("amount" as const);
+  const debt = numberOr(parsed.debt, 0) || otaDebt(total, { kind: commissionKind, value: commission }) || base.debt;
+  const roomType = cleanRoomType(text(parsed.roomType) || modelRooms[0]?.roomType || base.roomType);
+  const roomCount = Math.max(numberOr(parsed.roomCount, 0), modelRooms.length, base.roomCount, roomType ? 1 : 0, 1);
+  const rooms =
+    modelRooms.length > 0
+      ? modelRooms.length === 1 && roomCount > 1
+        ? Array.from({ length: roomCount }, () => ({ ...modelRooms[0] }))
+        : modelRooms
+      : base.rooms.length
+        ? base.rooms
+        : roomType
+          ? Array.from({ length: roomCount }, () => ({
+              roomType,
+              adults: numberOr(parsed.adults, base.adults || 1),
+              children: numberOr(parsed.children, base.children),
+            }))
+          : [];
   return {
     ...base,
     guestName: text(parsed.guestName) || base.guestName,
@@ -154,14 +352,21 @@ export async function extractBookingWithModel(mail: Mail, apiKey: string, fallba
     source: preferBookingSource(text(parsed.source), base.source),
     checkIn: dateOr(text(parsed.checkIn), base.checkIn),
     checkOut: dateOr(text(parsed.checkOut), base.checkOut),
-    roomType: text(parsed.roomType) || base.roomType,
+    roomType,
+    roomCount,
+    rooms,
     adults: numberOr(parsed.adults, base.adults || 1),
     children: numberOr(parsed.children, base.children),
-    rate: base.rate || numberOr(parsed.nightlyRate, numberOr(parsed.rate, 0)),
-    total: base.total || numberOr(parsed.total, 0),
-    commission: base.commission || numberOr(parsed.commission, 0),
-    commissionKind: base.commission ? base.commissionKind : parsed.commissionKind === "percent" ? "percent" : "amount",
-    otaTotal: base.otaTotal || numberOr(parsed.total, 0),
+    rate: numberOr(parsed.nightlyRate, numberOr(parsed.rate, 0)) || base.rate,
+    total,
+    commission,
+    commissionKind,
+    debt,
+    cancellationCharge:
+      parsed.cancellationCharge == null || parsed.cancellationCharge === ""
+        ? base.cancellationCharge
+        : numberOr(parsed.cancellationCharge, 0),
+    otaTotal: total || base.otaTotal,
     pmsCode: text(parsed.pmsCode) || base.pmsCode,
     notes: text(parsed.notes) || base.notes,
     breakfast: typeof parsed.breakfast === "boolean" ? parsed.breakfast : base.breakfast,
@@ -170,11 +375,65 @@ export async function extractBookingWithModel(mail: Mail, apiKey: string, fallba
   };
 }
 
+function mailForModel(mail: Mail) {
+  const textBody = mail.text || "";
+  const keyLines =
+    textBody.match(
+      /(?:Booking ID|Customer First Name|Customer Last Name|Guest Name|Check[- ]?in|Check[- ]?out|Arrival|Departure|Number of Rooms|Room Type|Reference sell rate|Selling Amount|Net rate|Commission|Compensation|Cancellation Charge|Tổng tiền|Hoa hồng|Mã đặt phòng|Người lớn|Trẻ em)[^\n]{0,160}/gi,
+    ) || [];
+  const nightLines =
+    textBody.match(
+      /(?:January|February|March|April|May|June|July|August|September|October|November|December|\d{1,2}\s+tháng)[^\n]{0,40}VND[^\n]{0,40}/gi,
+    ) || [];
+  if (textBody.length <= 14000) {
+    return [`Subject: ${mail.subject}`, textBody, "--- KEY LINES ---", ...keyLines, ...nightLines].filter(Boolean).join("\n");
+  }
+  return [
+    `Subject: ${mail.subject}`,
+    textBody.slice(0, 7000),
+    "--- KEY LINES ---",
+    ...keyLines,
+    ...nightLines,
+    "--- TAIL ---",
+    textBody.slice(-4000),
+  ].join("\n");
+}
+
+function summarizeModelParse(parsed: Record<string, unknown>) {
+  return {
+    guestName: text(parsed.guestName),
+    checkIn: text(parsed.checkIn),
+    checkOut: text(parsed.checkOut),
+    total: numberOr(parsed.total, 0),
+    commission: numberOr(parsed.commission, 0),
+    debt: numberOr(parsed.debt, 0),
+    roomCount: numberOr(parsed.roomCount, 0),
+    pmsCode: text(parsed.pmsCode),
+    cancellationCharge: numberOr(parsed.cancellationCharge, 0),
+  };
+}
+
 export function askText(draft: BookingDraft) {
   return `${draftText(draft)}\n\nCó cần check phòng trống trên Ops trước không?`;
 }
 
 export function cancelText(draft: BookingDraft, ops: OpsBookingRef | null = null) {
+  const charge = draft.cancellationCharge || 0;
+  if (charge > 0) {
+    return [
+      "Huỷ có phí — vẫn tính doanh thu",
+      `Khách: ${draft.guestName || "(chưa rõ)"}`,
+      `Mã: ${draft.pmsCode || "(chưa rõ)"}`,
+      `Kênh: ${draft.source || "(chưa rõ)"}`,
+      `Nhận: ${draft.checkIn || "?"} → Trả: ${draft.checkOut || "?"}`,
+      `Hạng: ${draft.roomType || "(chưa rõ)"}`,
+      `Cancellation Charge: ${formatVnd(charge)}`,
+      "Phí huỷ > 0 nên không huỷ Ops (giữ doanh thu).",
+      ops ? `Ops: ${OPS_BASE}/sales/bookings/${ops.id}` : "Chưa thấy booking này trên Ops.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
   return [
     "Huỷ booking",
     `Khách: ${draft.guestName || "(chưa rõ)"}`,
@@ -182,11 +441,16 @@ export function cancelText(draft: BookingDraft, ops: OpsBookingRef | null = null
     `Kênh: ${draft.source || "(chưa rõ)"}`,
     `Nhận: ${draft.checkIn || "?"} → Trả: ${draft.checkOut || "?"}`,
     `Hạng: ${draft.roomType || "(chưa rõ)"}`,
+    "Cancellation Charge: 0 VND",
     ops ? `Tôi sẽ huỷ mã Ops ${ops.code}. Bấm xác nhận để huỷ.` : "Chưa thấy booking này trên Ops, không có gì để huỷ.",
     ops ? `Ops: ${OPS_BASE}/sales/bookings/${ops.id}` : "",
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+export function canCancelOps(draft: BookingDraft) {
+  return (draft.cancellationCharge || 0) <= 0;
 }
 
 export function offerRoomsText(draft: BookingDraft, groups: { type: string; rooms: string[] }[], note = "") {
@@ -198,11 +462,26 @@ export function offerRoomsText(draft: BookingDraft, groups: { type: string; room
 }
 
 export function pickedText(draft: BookingDraft) {
-  return `${draftText(draft)}\nĐã gắn phòng ${draft.roomNumber} vào draft.`;
+  const rooms = draftRoomNumbers(draft);
+  const need = Math.max(1, draft.roomCount || rooms.length || 1);
+  if (rooms.length < need) {
+    return `${draftText(draft)}\nĐã chọn ${rooms.join(", ") || "(chưa có)"}.\nChọn tiếp phòng ${rooms.length + 1}/${need}.`;
+  }
+  return `${draftText(draft)}\nĐã gắn phòng ${rooms.join(", ")} vào draft.`;
 }
 
 export function createdText(draft: BookingDraft, id: string, opsCode = "") {
-  return `Đã tạo booking ${id} trên Ops.\nKhách: ${draft.guestName}\nMã Ops: ${opsCode || "(Ops cấp khi lưu)"}\nMã kênh: ${draft.pmsCode || "(không có)"}\nPhòng: ${draft.roomNumber}\n${OPS_BASE}/sales/bookings/${id}`;
+  const rooms = draftRoomNumbers(draft).join(", ") || draft.roomNumber || "(không có)";
+  return `Đã tạo booking ${id} trên Ops.\nKhách: ${draft.guestName}\nMã Ops: ${opsCode || "(Ops cấp khi lưu)"}\nMã kênh: ${draft.pmsCode || "(không có)"}\nPhòng: ${rooms}\n${OPS_BASE}/sales/bookings/${id}`;
+}
+
+export function draftRoomNumbers(draft: BookingDraft) {
+  if (draft.roomNumbers?.length) return draft.roomNumbers.filter(Boolean);
+  return draft.roomNumber ? [draft.roomNumber] : [];
+}
+
+export function roomsNeeded(draft: BookingDraft) {
+  return Math.max(1, draft.roomCount || draft.rooms.length || 1);
 }
 
 export function replyAction(text: string) {
@@ -251,6 +530,9 @@ export async function roomCatalog(token: string, from: string, to: string): Prom
 export function roomTypeKey(value: string) {
   return value
     .split(" - ")[0]
+    .replace(/,/g, " ")
+    .replace(/\s+\d+\s+\d*\s*adults?\b.*$/i, "")
+    .replace(/\s+\d+\s*adults?\b.*$/i, "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
@@ -268,8 +550,14 @@ export function exactCatalogType(wanted: string, types: CatalogType[]) {
 
 export function mappedCatalogType(wanted: string, types: CatalogType[], map: Record<string, string> = roomTypeMap) {
   const key = roomTypeKey(wanted);
-  const target = Object.entries(map).find(([ota]) => roomTypeKey(ota) === key)?.[1] || "";
-  return target ? exactCatalogType(target, types) : null;
+  if (!key) return null;
+  const exact = Object.entries(map).find(([ota]) => roomTypeKey(ota) === key)?.[1] || "";
+  if (exact) return exactCatalogType(exact, types);
+  const prefix = Object.entries(map)
+    .map(([ota, target]) => ({ ota: roomTypeKey(ota), target }))
+    .filter((row) => row.ota && row.target && (key === row.ota || key.startsWith(`${row.ota} `)))
+    .sort((a, b) => b.ota.length - a.ota.length)[0];
+  return prefix ? exactCatalogType(prefix.target, types) : null;
 }
 
 export function catalogTypeFor(wanted: string, types: CatalogType[]) {
@@ -278,6 +566,68 @@ export function catalogTypeFor(wanted: string, types: CatalogType[]) {
 
 export function unmappedRoomTypeText(wanted: string) {
   return `OTA ghi "${wanted || "(không rõ)"}". Chưa có trong room-type-map.json, chọn phòng cụ thể bên dưới.`;
+}
+
+export function sortRoomsLowToHigh(rooms: string[]) {
+  return [...rooms].sort((a, b) => {
+    const left = Number(String(a).replace(/\D/g, "")) || 0;
+    const right = Number(String(b).replace(/\D/g, "")) || 0;
+    return left - right || String(a).localeCompare(String(b));
+  });
+}
+
+export function suggestRoomsForDraft(draft: BookingDraft, types: CatalogType[]) {
+  const need = roomsNeeded(draft);
+  const taken = new Set<string>();
+  const suggested: string[] = [];
+  const alternatives: string[] = [];
+  let opsType = "";
+  for (let index = 0; index < need; index += 1) {
+    const wanted = draft.rooms[index]?.roomType || draft.roomType;
+    const matched = catalogTypeFor(wanted, types);
+    if (!matched) {
+      return { ok: false as const, opsType: "", suggested, alternatives, wanted, error: unmappedRoomTypeText(wanted) };
+    }
+    if (!opsType) opsType = matched.type;
+    const free = sortRoomsLowToHigh(matched.rooms.filter((room) => !taken.has(room)));
+    if (!free.length) {
+      return {
+        ok: false as const,
+        opsType,
+        suggested,
+        alternatives: sortRoomsLowToHigh(matched.rooms),
+        wanted,
+        error: `Hết phòng trống hạng ${matched.type} cho ${draft.checkIn} → ${draft.checkOut}.`,
+      };
+    }
+    const pick = free[0];
+    taken.add(pick);
+    suggested.push(pick);
+    for (const room of free.slice(1)) {
+      if (!alternatives.includes(room)) alternatives.push(room);
+    }
+  }
+  return {
+    ok: true as const,
+    opsType,
+    suggested,
+    alternatives: sortRoomsLowToHigh(alternatives.filter((room) => !suggested.includes(room))),
+    wanted: draft.roomType,
+    error: "",
+  };
+}
+
+export function suggestText(draft: BookingDraft, opsType: string, alternatives: string[]) {
+  const rooms = draftRoomNumbers(draft);
+  return [
+    draftText(draft),
+    `Map hạng: ${draft.roomType || "(OTA)"} → ${opsType || "(Ops)"}`,
+    `Gợi ý phòng (tầng thấp → cao): ${rooms.join(", ") || "(chưa có)"}`,
+    alternatives.length ? `Phòng cùng hạng còn trống: ${alternatives.slice(0, 12).join(", ")}` : "Không còn phòng cùng hạng để đổi.",
+    "Bấm tạo trên Ops, hoặc đổi sang phòng khác trong cùng hạng.",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export async function createOpsBooking(token: string, draft: BookingDraft) {
@@ -296,6 +646,7 @@ export async function createOpsBooking(token: string, draft: BookingDraft) {
       checkOut: draft.checkOut,
       ...(draft.pmsCode ? { pmsCode: draft.pmsCode } : {}),
       notes: draft.notes,
+      ...(draft.sourceEmail ? { sourceEmail: draft.sourceEmail } : {}),
       deposit: 0,
       paymentMethod: "cash",
       ...(otaChannel(draft.source)
@@ -305,15 +656,13 @@ export async function createOpsBooking(token: string, draft: BookingDraft) {
             otaCommissionValue: draft.commission || undefined,
           }
         : {}),
-      rooms: [
-        {
-          roomNumber: draft.roomNumber,
-          ...(otaChannel(draft.source) ? {} : { rate: draft.rate || undefined }),
-          adults: draft.adults,
-          children: draft.children,
-          breakfast: draft.breakfast,
-        },
-      ],
+      rooms: draftRoomNumbers(draft).map((roomNumber, index) => ({
+        roomNumber,
+        ...(otaChannel(draft.source) ? {} : { rate: draft.rate || undefined }),
+        adults: draft.rooms[index]?.adults || (index === 0 ? draft.adults : Math.max(1, Math.floor(draft.adults / Math.max(1, draftRoomNumbers(draft).length)))),
+        children: draft.rooms[index]?.children || (index === 0 ? draft.children : 0),
+        breakfast: draft.breakfast,
+      })),
     }),
   });
   const payload = (await response.json().catch(() => ({}))) as {
@@ -357,7 +706,12 @@ export async function cancelOpsBooking(token: string, id: string): Promise<OpsBo
 }
 
 function subjectCode(subject: string) {
-  return subject.match(/\b(\d{6,}_[A-Z0-9]+)\b/i)?.[1] || "";
+  return (
+    subject.match(/agoda booking id\s+(\d+)/i)?.[1] ||
+    subject.match(/\b(\d{6,}_[A-Z0-9]+)\b/i)?.[1] ||
+    subject.match(/\b(\d{8,})\b/)?.[1] ||
+    ""
+  );
 }
 
 function draftText(draft: BookingDraft) {
@@ -369,13 +723,16 @@ function draftText(draft: BookingDraft) {
     `Kênh: ${draft.source || "(chưa rõ)"}`,
     draft.statusLabel ? `Trạng thái: ${draft.statusLabel}` : "",
     `Nhận: ${draft.checkIn || "?"} → Trả: ${draft.checkOut || "?"}`,
-    `Hạng: ${draft.roomType || "(chưa rõ)"}`,
-    draft.roomNumber ? `Phòng: ${draft.roomNumber}` : "",
+    `Số phòng: ${draft.roomCount || draft.rooms.length || 1}`,
+    `Hạng: ${draft.rooms.length ? draft.rooms.map((row) => row.roomType).join(" | ") : draft.roomType || "(chưa rõ)"}`,
+    draftRoomNumbers(draft).length ? `Phòng: ${draftRoomNumbers(draft).join(", ")}` : draft.roomNumber ? `Phòng: ${draft.roomNumber}` : "",
     `Khách ở: ${draft.adults} người lớn, ${draft.children} trẻ em`,
     ...(draft.nightLines || []).map((row) => `${row.date}: ${formatVnd(row.amount)}`),
     draft.rate ? `Giá/đêm: ${formatVnd(draft.rate)}` : "",
     draft.total ? `Tổng: ${formatVnd(draft.total)}` : "",
     draft.commission ? `Hoa hồng: ${draft.commissionKind === "percent" ? `${draft.commission}%` : formatVnd(draft.commission)}` : "",
+    draft.debt ? `Công nợ: ${formatVnd(draft.debt)}` : "",
+    draft.cancellationCharge ? `Cancellation Charge: ${formatVnd(draft.cancellationCharge)}` : "",
     draft.paymentNote ? `Thu: ${draft.paymentNote}` : "",
     draft.breakfast ? "Ăn sáng: có" : "",
   ]
@@ -407,6 +764,8 @@ export function websiteDraft(input: {
     checkIn: input.checkIn,
     checkOut: input.checkOut,
     roomType: input.roomType,
+    roomCount: 1,
+    rooms: input.roomType ? [{ roomType: input.roomType, adults: input.adults, children: input.children }] : [],
     adults: input.adults,
     children: input.children,
     rate: input.rate,
@@ -430,6 +789,9 @@ function emptyDraft(): BookingDraft {
     checkOut: "",
     roomType: "",
     roomNumber: "",
+    roomNumbers: [],
+    roomCount: 1,
+    rooms: [],
     adults: 1,
     children: 0,
     rate: 0,
@@ -438,8 +800,11 @@ function emptyDraft(): BookingDraft {
     otaTotal: 0,
     commission: 0,
     commissionKind: "amount",
+    debt: 0,
+    cancellationCharge: 0,
     pmsCode: "",
     notes: "",
+    sourceEmail: "",
     breakfast: false,
     paymentNote: "",
     statusLabel: "",
@@ -471,13 +836,51 @@ function channel(value: string) {
 function nightlyPrices(lines: string[]) {
   const rows: { date: string; amount: number }[] = [];
   for (let index = 0; index < lines.length; index += 1) {
-    const match = lines[index].match(/^(\d{1,2})\s+tháng\s+(\d{1,2}),?\s+(\d{4})\b/i);
-    if (!match || lines[index].includes(" - ")) continue;
-    const amount = money(lines[index + 1] || "");
-    if (!amount || !/vnd|đ/i.test(lines[index + 1] || "")) continue;
-    rows.push({ date: isoDate(Number(match[3]), Number(match[2]), Number(match[1])), amount });
+    const line = lines[index];
+    if (/reference sell|net rate|commission|compensation|cancellation charge/i.test(line)) continue;
+    const vi = line.match(/^(\d{1,2})\s+tháng\s+(\d{1,2}),?\s+(\d{4})\b/i);
+    if (vi && !line.includes(" - ")) {
+      const amount = money(line) || money(lines[index + 1] || "");
+      if (amount && (/vnd|đ/i.test(line) || /vnd|đ/i.test(lines[index + 1] || ""))) {
+        rows.push({ date: isoDate(Number(vi[3]), Number(vi[2]), Number(vi[1])), amount });
+      }
+      continue;
+    }
+    const en = line.match(/^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})\b/);
+    if (!en) continue;
+    const month = monthMap()[en[1].toLowerCase()];
+    if (!month) continue;
+    const amount = money(line) || money(lines[index + 1] || "");
+    if (!amount || (!/vnd|đ/i.test(line) && !/vnd|đ/i.test(lines[index + 1] || ""))) continue;
+    rows.push({ date: isoDate(Number(en[3]), month, Number(en[2])), amount });
   }
   return rows;
+}
+
+function stayFromNights(checkIn: string, checkOut: string, nightLines: { date: string; amount: number }[]) {
+  if (!nightLines.length) return { checkIn, checkOut };
+  const first = nightLines[0].date;
+  const last = nightLines[nightLines.length - 1].date;
+  const inferredOut = addDays(last, 1);
+  return {
+    checkIn: checkIn || first,
+    checkOut: !checkOut || checkOut <= (checkIn || first) || checkOut === last ? inferredOut : checkOut,
+  };
+}
+
+function addDays(iso: string, days: number) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "";
+  const at = Date.parse(`${iso}T00:00:00Z`);
+  if (!Number.isFinite(at)) return "";
+  return new Date(at + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+function cleanRoomType(value: string) {
+  return value
+    .replace(/\s+\d+\s+\d+\s*Adults?\b.*$/i, "")
+    .replace(/\s+\d+\s+Adults?\b.*$/i, "")
+    .replace(/\s+\d+\s+\d+\s*$/g, "")
+    .trim();
 }
 
 function otaChannel(source: string) {
@@ -509,29 +912,187 @@ function roomPrice(
   return { rate: 0, total: 0, otaTotal: 0 };
 }
 
+function looksLikeMoney(value: string) {
+  return /vnd|\bđ\b|\d{1,3}([.,]\d{3}){1,}|\d+[.,]\d{2}\b/i.test(value);
+}
+
 function labeledMoney(lines: string[], label: string) {
-  const pattern = new RegExp(`^${label}\\s*:?\\s*(.*)$`, "i");
+  const pattern = new RegExp(`^${label}\\b(.*)$`, "i");
   for (let index = 0; index < lines.length; index += 1) {
     const match = lines[index].match(pattern);
     if (!match) continue;
-    return money(match[1] || "") || money(lines[index + 1] || "");
+    const inline = match[1] || "";
+    if (looksLikeMoney(inline)) return money(inline);
+    const next = lines[index + 1] || "";
+    if (looksLikeMoney(next)) return money(next);
+    return 0;
   }
   return 0;
 }
 
+function moneyNearLabel(text: string, label: string) {
+  const pattern = new RegExp(`${label}[^\\n]{0,80}?(VND\\s*[-\\d.,]+|[-\\d.,]+\\s*VND)`, "i");
+  const match = text.match(pattern);
+  return match ? money(match[1]) : 0;
+}
+
 function labeledCommission(lines: string[]) {
-  const pattern = /^Hoa hồng\s*:?\s*(.*)$/i;
+  for (const label of ["Hoa hồng", "Commission", "Compensation"]) {
+    const pattern = new RegExp(`^${label}\\b(.*)$`, "i");
+    for (let index = 0; index < lines.length; index += 1) {
+      const match = lines[index].match(pattern);
+      if (!match) continue;
+      if (/remuneration|facilitating the reservation|indicated is/i.test(lines[index])) continue;
+      const raw = (match[1] || "").trim();
+      const next = (lines[index + 1] || "").trim();
+      const picked = /vnd|%|\d/.test(raw) ? raw : next;
+      if (picked.includes("%")) {
+        const value = Math.min(100, Math.max(0, Math.round(Number(picked.replace("%", "").replace(",", ".")) || 0)));
+        return { kind: "percent" as const, value };
+      }
+      const value = money(picked);
+      if (value) return { kind: "amount" as const, value };
+    }
+  }
+  return { kind: "amount" as const, value: 0 };
+}
+
+function labeledValue(lines: string[], label: string) {
+  const pattern = new RegExp(`^${label}\\s*:?\\s*(.*)$`, "i");
   for (let index = 0; index < lines.length; index += 1) {
     const match = lines[index].match(pattern);
     if (!match) continue;
-    const raw = (match[1] || lines[index + 1] || "").trim();
-    if (raw.includes("%")) {
-      const value = Math.min(100, Math.max(0, Math.round(Number(raw.replace("%", "").replace(",", ".")) || 0)));
-      return { kind: "percent" as const, value };
-    }
-    return { kind: "amount" as const, value: money(raw) };
+    const inline = (match[1] || "").trim();
+    if (inline) return inline;
+    return (lines[index + 1] || "").trim();
   }
-  return { kind: "amount" as const, value: 0 };
+  return "";
+}
+
+function labeledNumber(lines: string[], label: string) {
+  const raw = labeledValue(lines, label);
+  const value = Number(raw.replace(/[^\d]/g, ""));
+  return Number.isFinite(value) ? value : 0;
+}
+
+function otaDebt(total: number, commission: { kind: "amount" | "percent"; value: number }) {
+  if (!total) return 0;
+  if (commission.kind === "percent") {
+    const amount = Math.round((total * Math.min(100, Math.max(0, commission.value))) / 100);
+    return Math.max(0, total - amount);
+  }
+  return Math.max(0, total - Math.max(0, commission.value));
+}
+
+function monthMap() {
+  return {
+    january: 1,
+    february: 2,
+    march: 3,
+    april: 4,
+    may: 5,
+    june: 6,
+    july: 7,
+    august: 8,
+    september: 9,
+    october: 10,
+    november: 11,
+    december: 12,
+  } as Record<string, number>;
+}
+
+function parseDateToken(raw: string) {
+  const value = raw.trim();
+  const vi = value.match(/^(\d{1,2})\s+tháng\s+(\d{1,2}),?\s+(\d{4})$/i);
+  if (vi) return isoDate(Number(vi[3]), Number(vi[2]), Number(vi[1]));
+  const en1 = value.match(/^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/);
+  if (en1) {
+    const month = monthMap()[en1[1].toLowerCase()];
+    return month ? isoDate(Number(en1[3]), month, Number(en1[2])) : "";
+  }
+  const en2 = value.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/);
+  if (en2) {
+    const month = monthMap()[en2[2].toLowerCase()];
+    return month ? isoDate(Number(en2[3]), month, Number(en2[1])) : "";
+  }
+  const iso = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) return isoDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  return "";
+}
+
+function labeledDate(blob: string, labels: string[]) {
+  for (const label of labels) {
+    const pattern = new RegExp(`${label}\\s*:?\\s*([^\\n\\/]+)`, "i");
+    const match = blob.match(pattern);
+    if (!match) continue;
+    const parsed = parseDateToken(match[1]);
+    if (parsed) return parsed;
+  }
+  return "";
+}
+
+function englishDates(text: string) {
+  const rows: string[] = [];
+  for (const match of text.matchAll(/\b([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})\b/g)) {
+    const month = monthMap()[match[1].toLowerCase()];
+    if (!month) continue;
+    rows.push(isoDate(Number(match[3]), month, Number(match[2])));
+  }
+  for (const match of text.matchAll(/\b(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\b/g)) {
+    const month = monthMap()[match[2].toLowerCase()];
+    if (!month) continue;
+    rows.push(isoDate(Number(match[3]), month, Number(match[1])));
+  }
+  return rows.filter(Boolean);
+}
+
+function vietnameseDates(text: string) {
+  return [...text.matchAll(/(\d{1,2})\s+tháng\s+(\d{1,2}),?\s+(\d{4})/gi)].map((match) =>
+    isoDate(Number(match[3]), Number(match[2]), Number(match[1])),
+  );
+}
+
+export function parseStayDates(subject: string, text: string) {
+  const blob = `${subject}\n${text}`;
+  const checkIn =
+    labeledDate(blob, ["Check[- ]?in(?:\\s*Date)?", "Arrival(?:\\s*Date)?", "Nhận phòng", "Ngày nhận"]) || "";
+  const checkOut =
+    labeledDate(blob, ["Check[- ]?out(?:\\s*Date)?", "Departure(?:\\s*Date)?", "Trả phòng", "Ngày trả"]) || "";
+  if (checkIn && checkOut) return { checkIn, checkOut };
+  const dates = [...vietnameseDates(blob), ...englishDates(blob)].filter(Boolean);
+  const unique = [...new Set(dates)];
+  unique.sort();
+  return {
+    checkIn: checkIn || unique[0] || "",
+    checkOut: checkOut || unique[1] || unique[unique.length - 1] || "",
+  };
+}
+
+function extractRooms(lines: string[], text: string): DraftRoom[] {
+  const rooms: DraftRoom[] = [];
+  const counted = text.match(/(\d+)\s*x\s+([A-Za-zÀ-ỹ][^\n,]{2,80})/gi) || [];
+  for (const row of counted) {
+    const match = row.match(/(\d+)\s*x\s+(.+)/i);
+    if (!match) continue;
+    const count = Math.min(20, Number(match[1]) || 0);
+    const roomType = match[2].trim();
+    if (!count || !ROOM_TYPE_LINE.test(roomTypeKey(roomType))) continue;
+    for (let index = 0; index < count; index += 1) rooms.push({ roomType, adults: 0, children: 0 });
+  }
+  if (rooms.length) return rooms;
+  for (const line of lines) {
+    const typed = line.match(/^(?:Room\s*Type|Hạng phòng|Loại phòng)\s*:?\s*(.+)$/i);
+    if (typed?.[1]?.trim()) {
+      rooms.push({ roomType: typed[1].trim(), adults: 0, children: 0 });
+      continue;
+    }
+    if (/^Phòng\b/i.test(line) && ROOM_TYPE_LINE.test(roomTypeKey(line))) {
+      rooms.push({ roomType: line, adults: 0, children: 0 });
+    }
+  }
+  if (rooms.length) return rooms;
+  const fallback = lines.find((line) => ROOM_TYPE_LINE.test(roomTypeKey(line)));
+  return fallback ? [{ roomType: fallback, adults: 0, children: 0 }] : [];
 }
 
 function stayNights(checkIn: string, checkOut: string) {
@@ -548,7 +1109,13 @@ function splitNightly(total: number, nights: number) {
 }
 
 function money(value: string) {
-  const digits = value.replace(/[^\d]/g, "");
+  const raw = value.trim();
+  if (!raw) return 0;
+  if (/,\d{3}/.test(raw)) {
+    const match = raw.replace(/,/g, "").match(/-?\d+(?:\.\d+)?/);
+    return match ? Math.abs(Math.round(Number(match[0]))) : 0;
+  }
+  const digits = raw.replace(/[^\d]/g, "");
   return digits ? Number(digits) : 0;
 }
 

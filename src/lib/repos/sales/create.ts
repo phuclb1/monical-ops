@@ -130,6 +130,7 @@ export async function createRoomSale(user: SessionUser, data: SaleInput) {
       breakfast: row.breakfast,
       pmsCode,
       notes: data.notes?.trim() || null,
+      sourceEmail: data.sourceEmail?.trim() || null,
       createdAt: now,
       updatedAt: now,
       createdBy: user.id,

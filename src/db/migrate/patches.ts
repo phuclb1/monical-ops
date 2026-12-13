@@ -278,4 +278,5 @@ export const SCHEMA_PATCHES = [
   "CREATE INDEX IF NOT EXISTS zalo_agent_jobs_kind_status ON zalo_agent_jobs (kind, status, created_at)",
   "ALTER TABLE room_sales ADD COLUMN ota_bill INTEGER",
   "ALTER TABLE room_sales ADD COLUMN keep_revenue_on_cancel INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE room_sales ADD COLUMN source_email TEXT",
 ];

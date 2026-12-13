@@ -3,10 +3,14 @@ import { createAddressBasedEmailResolver, type AgentEmail } from "agents/email";
 import PostalMime from "postal-mime";
 import {
   askText,
+  bookingParseLog,
+  canCancelOps,
   cancelOpsBooking,
   cancelText,
+  captureSourceEmail,
   createOpsBooking,
   createdText,
+  draftRoomNumbers,
   existingOpsBooking,
   catalogTypeFor,
   extractBooking,
@@ -19,6 +23,10 @@ import {
   pickedText,
   replyAction,
   roomCatalog,
+  roomsNeeded,
+  sortRoomsLowToHigh,
+  suggestRoomsForDraft,
+  suggestText,
   unmappedRoomTypeText,
   websiteDraft,
   type BookingDraft,
@@ -42,6 +50,8 @@ import {
   deleteTelegram,
   deskChatIds,
   forwardMessage,
+  gmailForwardConfirmMessage,
+  isGmailForwardConfirm,
   isStartCommand,
   isStopCommand,
   normalizeTelegramUsername,
@@ -81,22 +91,46 @@ export class EmailAgent extends Agent<Env> {
     const mail = { subject, text };
     const kind = !isAgodaMail(mail) ? "skip" : isCancelBooking(mail) ? "cancel" : isNewBooking(mail) ? "new" : "skip";
     console.log(JSON.stringify({ from: email.from, to: email.to, subject, kind }));
+    if (isGmailForwardConfirm({ from: email.from, to: email.to, subject, text })) {
+      if (!this.env.TELEGRAM_BOT_TOKEN || !this.deskChatIds().length) {
+        console.log(JSON.stringify({ gmailForwardConfirm: true, text: text.slice(0, 2000) }));
+        return;
+      }
+      await this.fanout(gmailForwardConfirmMessage({ from: email.from, to: email.to, subject, text }));
+      return;
+    }
     if (!isBookingMail(mail)) return;
     if (!this.env.TELEGRAM_BOT_TOKEN || !this.deskChatIds().length) {
       console.log("telegram: chưa có chat.");
       return;
     }
     if (kind === "cancel") {
-      const draft = extractBooking(mail);
+      const extracted = extractBooking(mail);
+      if (!extracted) return;
+      const draft = this.env.OPENAI_API_KEY
+        ? await extractBookingWithModel(mail, this.env.OPENAI_API_KEY, extracted).catch((error) => {
+            console.log(JSON.stringify({ model: "gpt-6-luna", ok: false, error: error instanceof Error ? error.message : "throw" }));
+            return extracted;
+          })
+        : extracted;
       if (!draft) return;
+      console.log(JSON.stringify(bookingParseLog("cancel", draft)));
       const ops = await existingOpsBooking(this.env.OPS_OPEN_API_TOKEN || "", draft.pmsCode);
-      await this.fanout(cancelText(draft, ops), ops ? [[{ text: "Xác nhận huỷ", data: `x:${ops.id}` }]] : []);
+      const buttons = ops && canCancelOps(draft) ? [[{ text: "Xác nhận huỷ", data: `x:${ops.id}` }]] : [];
+      await this.fanout(cancelText(draft, ops), buttons);
       return;
     }
     const extracted = extractBooking(mail);
     const draft = this.env.OPENAI_API_KEY
-      ? await extractBookingWithModel(mail, this.env.OPENAI_API_KEY, extracted).catch(() => extracted)
+      ? await extractBookingWithModel(mail, this.env.OPENAI_API_KEY, extracted).catch((error) => {
+          console.log(JSON.stringify({ model: "gpt-6-luna", ok: false, error: error instanceof Error ? error.message : "throw" }));
+          return extracted;
+        })
       : extracted;
+    if (draft) {
+      draft.sourceEmail = captureSourceEmail({ from: email.from, to: email.to, subject, text });
+      console.log(JSON.stringify({ ...bookingParseLog("new", draft), sourceEmailChars: draft.sourceEmail.length }));
+    }
     if (!draft?.guestName || !draft.checkIn || !draft.checkOut) {
       await this.fanout(forwardMessage({ from: email.from, to: email.to, subject, text }));
       return;
@@ -109,12 +143,12 @@ export class EmailAgent extends Agent<Env> {
     const open = this.openDraftByCode(draft.pmsCode);
     if (open) {
       console.log(JSON.stringify({ pmsCode: draft.pmsCode, status: open.status, resume: true }));
-      await this.fanout(askText(open.draft), this.askButtons(open.draft.id), open.draft.id);
+      await this.offerSuggestedBooking(open.draft);
       return;
     }
     draft.id = crypto.randomUUID().slice(0, 8);
     this.saveDraft("", "ask", draft);
-    await this.fanout(askText(draft), this.askButtons(draft.id), draft.id);
+    await this.offerSuggestedBooking(draft);
   }
 
   async handleWebsite(input: WebsiteBookingInput) {
@@ -191,8 +225,13 @@ export class EmailAgent extends Agent<Env> {
     }
     await this.dropOtherCopies(draft.id, target);
     if (callback?.id) await answerCallback(this.env.TELEGRAM_BOT_TOKEN, callback.id);
-    if (action === "c" || action === "check") await this.checkDraft(target, draft);
-    else if (action === "s" || action === "skip") await this.askRoom(target, draft);
+    if (action === "c" || action === "check") {
+      if (action === "c") {
+        draft.roomNumbers = [];
+        draft.roomNumber = "";
+      }
+      await this.checkDraft(target, draft);
+    } else if (action === "s" || action === "skip") await this.askRoom(target, draft);
     else if (action === "p") await this.useRoom(target, draft, data.split(":")[2] || "");
     else if (action === "room") await this.useRoom(target, draft, text.trim());
     else if (action === "y" || action === "create") await this.createDraft(target, draft);
@@ -304,40 +343,129 @@ export class EmailAgent extends Agent<Env> {
     this.sql`DELETE FROM telegram_chats WHERE chat_id = ${String(chatId)}`;
   }
 
-  private async checkDraft(chatId: string, draft: BookingDraft) {
+  private async offerSuggestedBooking(draft: BookingDraft) {
     if (!draft.checkIn || !draft.checkOut) {
-      await this.notify(chatId, "Thiếu ngày nhận hoặc trả, chưa check được phòng.");
+      await this.fanout(askText(draft), this.askButtons(draft.id), draft.id);
       return;
     }
     const catalog = await roomCatalog(this.env.OPS_OPEN_API_TOKEN || "", draft.checkIn, draft.checkOut);
     if (!catalog.ok) {
+      await this.fanout(`${askText(draft)}\n${catalog.error}`, this.askButtons(draft.id), draft.id);
+      return;
+    }
+    const suggestion = suggestRoomsForDraft(draft, catalog.types);
+    console.log(JSON.stringify({ suggest: suggestion }));
+    if (!suggestion.ok) {
+      this.saveDraft("", suggestion.opsType ? "pick" : "ask", draft);
+      if (suggestion.opsType) {
+        draft.roomType = suggestion.opsType;
+        draft.roomNumbers = [];
+        draft.roomNumber = "";
+        await this.fanout([askText(draft), suggestion.error].filter(Boolean).join("\n"), [], draft.id);
+        await this.fanoutPickSameType(draft, catalog.types);
+      } else {
+        await this.fanout([askText(draft), suggestion.error].filter(Boolean).join("\n"), this.askButtons(draft.id), draft.id);
+      }
+      return;
+    }
+    draft.roomType = suggestion.opsType;
+    draft.roomNumbers = suggestion.suggested;
+    draft.roomNumber = suggestion.suggested[0] || "";
+    draft.roomTypeByNumber = Object.fromEntries(suggestion.suggested.map((room) => [room, suggestion.opsType]));
+    this.saveDraft("", "confirm", draft);
+    await this.fanout(
+      suggestText(draft, suggestion.opsType, suggestion.alternatives),
+      [
+        [
+          { text: "Tạo trên Ops", data: `y:${draft.id}` },
+          { text: "Đổi phòng cùng hạng", data: `c:${draft.id}` },
+        ],
+        [{ text: "Huỷ", data: `n:${draft.id}` }],
+      ],
+      draft.id,
+    );
+  }
+
+  private async fanoutPickSameType(draft: BookingDraft, types: { type: string; code: string; rooms: string[] }[]) {
+    const chats = this.deskChatIds();
+    for (const chatId of chats) {
+      await this.checkDraft(chatId, draft, types);
+    }
+  }
+
+  private async checkDraft(chatId: string, draft: BookingDraft, presetTypes?: { type: string; code: string; rooms: string[] }[]) {
+    if (!draft.checkIn || !draft.checkOut) {
+      await this.notify(chatId, "Thiếu ngày nhận hoặc trả, chưa check được phòng.");
+      return;
+    }
+    const catalog = presetTypes
+      ? { ok: true as const, error: "", types: presetTypes }
+      : await roomCatalog(this.env.OPS_OPEN_API_TOKEN || "", draft.checkIn, draft.checkOut);
+    if (!catalog.ok) {
       await this.notify(chatId, catalog.error);
       return;
     }
-    const matched = catalogTypeFor(draft.roomType, catalog.types);
+    const selected = draftRoomNumbers(draft);
+    const wantedType = draft.rooms[selected.length]?.roomType || draft.roomType;
+    const matched = catalogTypeFor(wantedType, catalog.types);
     if (matched) draft.roomType = matched.type;
-    const groups = matched ? [matched] : catalog.types;
-    const picks = groups.flatMap((row) => row.rooms.map((room) => ({ room, type: row.type, label: matched ? room : `${row.type} ${room}` })));
-    draft.roomNumber = "";
-    draft.roomTypeByNumber = Object.fromEntries(picks.map((row) => [row.room, row.type]));
+    const groups = matched
+      ? [{ ...matched, rooms: sortRoomsLowToHigh(matched.rooms) }]
+      : catalog.types.map((row) => ({ ...row, rooms: sortRoomsLowToHigh(row.rooms) }));
+    const taken = new Set(selected);
+    const picks = groups.flatMap((row) =>
+      row.rooms
+        .filter((room) => !taken.has(room))
+        .map((room) => ({ room, type: row.type, label: matched ? room : `${row.type} ${room}` })),
+    );
+    draft.roomTypeByNumber = {
+      ...(draft.roomTypeByNumber || {}),
+      ...Object.fromEntries(picks.map((row) => [row.room, row.type])),
+    };
     this.saveDraft(chatId, picks.length ? "pick" : "room", draft);
+    const need = roomsNeeded(draft);
+    const note = [
+      matched ? `Hạng Ops: ${matched.type} · chọn tầng thấp → cao` : unmappedRoomTypeText(wantedType),
+      need > 1 ? `Chọn phòng ${selected.length + 1}/${need}.` : "Chọn phòng khác trong cùng hạng.",
+    ]
+      .filter(Boolean)
+      .join("\n");
     await this.notify(
       chatId,
-      offerRoomsText(draft, groups.map((row) => ({ type: row.type, rooms: row.rooms })), matched ? "" : unmappedRoomTypeText(draft.roomType)),
+      offerRoomsText(
+        draft,
+        groups.map((row) => ({ type: row.type, rooms: row.rooms.filter((room) => !taken.has(room)) })),
+        note,
+      ),
       this.roomButtons(draft.id, picks),
     );
   }
 
   private async askRoom(chatId: string, draft: BookingDraft) {
     this.saveDraft(chatId, "room", draft);
-    await this.notify(chatId, `${offerRoomsText(draft, [])}\nTrả lời số phòng nếu muốn gắn vào draft.`);
+    const need = roomsNeeded(draft);
+    const selected = draftRoomNumbers(draft).length;
+    await this.notify(
+      chatId,
+      `${offerRoomsText(draft, [])}\nTrả lời số phòng${need > 1 ? ` (${selected + 1}/${need})` : ""} nếu muốn gắn vào draft.`,
+    );
   }
 
   private async useRoom(chatId: string, draft: BookingDraft, roomNumber: string) {
     if (!roomNumber) return;
     const mapped = draft.roomTypeByNumber?.[roomNumber];
     if (mapped) draft.roomType = mapped;
-    draft.roomNumber = roomNumber;
+    const rooms = draftRoomNumbers(draft);
+    if (!rooms.includes(roomNumber)) rooms.push(roomNumber);
+    draft.roomNumbers = rooms;
+    draft.roomNumber = rooms[0] || roomNumber;
+    const need = roomsNeeded(draft);
+    if (rooms.length < need) {
+      this.saveDraft(chatId, "pick", draft);
+      await this.notify(chatId, pickedText(draft));
+      await this.checkDraft(chatId, draft);
+      return;
+    }
     this.saveDraft(chatId, "confirm", draft);
     await this.notify(chatId, pickedText(draft), [
       [
@@ -349,8 +477,14 @@ export class EmailAgent extends Agent<Env> {
   }
 
   private async createDraft(chatId: string, draft: BookingDraft) {
-    if (!draft.roomNumber) {
+    const rooms = draftRoomNumbers(draft);
+    if (!rooms.length) {
       await this.notify(chatId, "Chưa có số phòng. Check phòng trống hoặc trả lời số phòng.");
+      return;
+    }
+    if (rooms.length < roomsNeeded(draft)) {
+      await this.notify(chatId, `Booking cần ${roomsNeeded(draft)} phòng, mới chọn ${rooms.length}. Tiếp tục chọn phòng.`);
+      await this.checkDraft(chatId, draft);
       return;
     }
     const token = this.env.OPS_OPEN_API_TOKEN || "";

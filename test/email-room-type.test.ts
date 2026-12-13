@@ -7,15 +7,19 @@ import {
   isBookingMail,
   mappedCatalogType,
   roomTypeKey,
+  sortRoomsLowToHigh,
+  suggestRoomsForDraft,
   unmappedRoomTypeText,
+  type BookingDraft,
   type CatalogType,
 } from "../email-agent/src/booking";
 
 const types: CatalogType[] = [
-  { type: "STANDARD", code: "standard", rooms: ["101"] },
+  { type: "STANDARD", code: "standard", rooms: ["301", "101", "201"] },
   { type: "FAMILY", code: "family", rooms: ["301"] },
   { type: "FAMILY PLUS", code: "family-plus", rooms: ["302"] },
   { type: "FAMILY PLUS VIEW", code: "family-view", rooms: ["303"] },
+  { type: "DELUXE", code: "deluxe", rooms: ["205", "105"] },
   { type: "DELUXE VIEW", code: "deluxe-view", rooms: ["201"] },
 ];
 
@@ -32,7 +36,28 @@ test("room type matches Ops name exactly and never guesses", () => {
 });
 
 test("bundled map resolves OTA names to Ops types", () => {
-  assert.equal(catalogTypeFor("Family View", types)?.type, "FAMILY PLUS VIEW");
+  assert.equal(catalogTypeFor("Family View", types)?.type, "FAMILY");
+  assert.equal(catalogTypeFor("Standard - 1 Bed Double Partial City View, Non-Smoking", types)?.type, "STANDARD");
+  assert.equal(catalogTypeFor("Deluxe", types)?.type, "DELUXE");
+});
+
+test("suggests available rooms from low floor to high within mapped Ops type", () => {
+  assert.deepEqual(sortRoomsLowToHigh(["301", "101", "201"]), ["101", "201", "301"]);
+  const draft = {
+    roomType: "Standard - 1 Bed Double Partial City View, Non-Smoking",
+    roomCount: 2,
+    rooms: [
+      { roomType: "Standard - 1 Bed Double Partial City View, Non-Smoking", adults: 2, children: 0 },
+      { roomType: "Standard - 1 Bed Double Partial City View, Non-Smoking", adults: 2, children: 0 },
+    ],
+    checkIn: "2027-02-09",
+    checkOut: "2027-02-11",
+  } as BookingDraft;
+  const suggestion = suggestRoomsForDraft(draft, types);
+  assert.equal(suggestion.ok, true);
+  assert.equal(suggestion.opsType, "STANDARD");
+  assert.deepEqual(suggestion.suggested, ["101", "201"]);
+  assert.deepEqual(suggestion.alternatives, ["301"]);
 });
 
 test("mapped room type wins and only resolves to an Ops type in the catalog", () => {

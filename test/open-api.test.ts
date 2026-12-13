@@ -342,6 +342,7 @@ test("ký HMAC webhook và gửi header event", async () => {
       adults: 2,
       children: 0,
       notes: null,
+      sourceEmail: null,
       total: 0,
       deposit: 0,
       rooms: [],

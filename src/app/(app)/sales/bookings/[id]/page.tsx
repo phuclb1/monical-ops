@@ -303,6 +303,13 @@ export default async function BookingDetailPage({
               </p>
             ) : null}
             {booking.notes ? <p className="mt-2 text-sm text-[#5c6665]">{booking.notes}</p> : null}
+            {booking.sourceEmail ? (
+              <div className="mt-3">
+                <Fold title="Email gốc OTA">
+                  <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs text-[#5c6665]">{booking.sourceEmail}</pre>
+                </Fold>
+              </div>
+            ) : null}
             <p className="mt-1 text-sm">{booking.invoiceRequested ? "Yêu cầu xuất hóa đơn" : "Không xuất hóa đơn"}</p>
             <div className="mt-3 border-t border-line pt-3">
               <p className="mb-2 text-xs font-semibold text-[#5c6665]">Giao dịch</p>

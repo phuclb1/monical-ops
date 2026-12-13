@@ -33,6 +33,34 @@ function after(lines: string[], index: number) {
   return index >= 0 ? lines[index + 1] || "" : "";
 }
 
+export function isGmailForwardConfirm(mail: InboundMail) {
+  return (
+    /forwarding-noreply@google\.com/i.test(mail.from) ||
+    /gmail forwarding confirmation/i.test(mail.subject)
+  );
+}
+
+export function gmailForwardConfirmMessage(mail: InboundMail) {
+  const link =
+    mail.text.match(/https:\/\/mail\.google\.com\/mail\/[^\s"'<>]+/i)?.[0] ||
+    mail.text.match(/https:\/\/[^\s"'<>]*google\.com\/[^\s"'<>]*confirmation[^\s"'<>]*/i)?.[0] ||
+    "";
+  const code = mail.text.match(/\b(\d{6,12})\b/)?.[1] || "";
+  const excerpt = mail.text.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").slice(0, 1800);
+  return [
+    "Xác nhận forward Gmail",
+    `Từ: ${mail.from}`,
+    `Tiêu đề: ${mail.subject || "(không có tiêu đề)"}`,
+    link ? `Link: ${link}` : "",
+    code ? `Mã: ${code}` : "",
+    "---",
+    excerpt || "(không có nội dung)",
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, 4000);
+}
+
 export function forwardMessage(mail: InboundMail) {
   const lines = linesOf(mail.text);
   const code = mail.text.match(/Mã đặt phòng:\s*(\S+)/)?.[1];

@@ -113,6 +113,7 @@ function toBookingView(id: string, rooms: DecoratedSale[]) {
     invoiceRequested: head.invoiceRequested,
     pmsCode: head.pmsCode,
     notes: head.notes,
+    sourceEmail: head.sourceEmail || null,
     adults: stay.adults,
     children: stay.children,
     breakfastAdults: bookingBreakfastPax(priced).adults,

@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS room_sales (
   bikes INTEGER NOT NULL DEFAULT 0,
   pms_code TEXT,
   notes TEXT,
+  source_email TEXT,
   refund_cash INTEGER NOT NULL DEFAULT 0,
   refund_transfer INTEGER NOT NULL DEFAULT 0,
   refund_company INTEGER NOT NULL DEFAULT 0,
