@@ -6,6 +6,7 @@ import { Zalo, LoginQRCallbackEventType, ThreadType } from "zca-js";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const logPath = join(root, "agent.log");
+const AGENT_VERSION = loadAgentVersion();
 const config = loadConfig();
 const opsUrl = config.opsUrl;
 const token = config.token;
@@ -15,6 +16,17 @@ const ZALO_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100
 if (!opsUrl || !token) {
   log("Thiếu OPS_URL/ZALO_AGENT_TOKEN (env) hoặc opsUrl/token trong config.json");
   process.exit(1);
+}
+
+function loadAgentVersion() {
+  try {
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+    const version = String(pkg.version || "").trim();
+    if (version) return version;
+  } catch {
+    // fall through
+  }
+  return "0.0.0";
 }
 
 function loadConfig() {
@@ -45,7 +57,8 @@ function log(line) {
 
 const headers = {
   authorization: `Bearer ${token}`,
-  "user-agent": "MonicalZaloAgent/1.0",
+  "user-agent": `MonicalZaloAgent/${AGENT_VERSION}`,
+  "x-zalo-agent-version": AGENT_VERSION,
 };
 
 async function pull() {
@@ -309,8 +322,36 @@ async function handleCommands(commands, credentials) {
   return current;
 }
 
+let lastRequiredVersion = "";
+
+function versionParts(value) {
+  const match = String(value || "").trim().match(/^v?(\d+)\.(\d+)\.(\d+)/i);
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+function versionAtLeast(actual, required) {
+  const left = versionParts(actual);
+  const right = versionParts(required);
+  if (!left || !right) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if (left[i] > right[i]) return true;
+    if (left[i] < right[i]) return false;
+  }
+  return true;
+}
+
 async function tick() {
   const data = await pull();
+  const requiredVersion = String(data.requiredVersion || "").trim();
+  if (requiredVersion && requiredVersion !== lastRequiredVersion) {
+    lastRequiredVersion = requiredVersion;
+    if (!versionAtLeast(AGENT_VERSION, requiredVersion)) {
+      log(`Cảnh báo: Ops yêu cầu zalo-win ≥ ${requiredVersion}, máy này đang v${AGENT_VERSION}. Hãy pull + restart.`);
+    } else {
+      log(`Phiên bản ok: v${AGENT_VERSION} (Ops yêu cầu ≥ ${requiredVersion})`);
+    }
+  }
   let credentials = data.credentials || null;
   if (data.commands?.length) {
     credentials = await handleCommands(data.commands, credentials);
@@ -334,7 +375,7 @@ async function tick() {
   }
 }
 
-log(`Máy gửi Zalo đã chạy → ${opsUrl}`);
+log(`Máy gửi Zalo v${AGENT_VERSION} đã chạy → ${opsUrl}`);
 while (true) {
   try {
     await tick();

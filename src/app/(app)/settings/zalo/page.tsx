@@ -9,10 +9,11 @@ import { formatDateTime } from "@/lib/datetime";
 import { can } from "@/lib/permissions";
 import { sepayWebhookUrl } from "@/lib/sepay";
 import { platformOrigin } from "@/lib/site";
-import { agentSeenFresh, loadZaloAgentSeen } from "@/lib/zalo-agent-jobs";
+import { agentSeenFresh, loadZaloAgentSeen, loadZaloAgentVersion } from "@/lib/zalo-agent-jobs";
 import { loadZaloPublicStatus } from "@/lib/zalo-session";
 import { ZALO_GROUP_SLOTS, ZALO_MESSAGE_DEFS } from "@/lib/zalo-messages";
 import { zaloOutboxCounts } from "@/lib/zalo-outbox";
+import { ZALO_WIN_REQUIRED_VERSION, zaloWinVersionStatus } from "@/lib/zalo-win-version";
 
 const SAVED: Record<string, string> = {
   phone: "Đã lưu số Zalo.",
@@ -50,8 +51,14 @@ export default async function ZaloSettingsPage({
   if (!can(user.role, "manageSettings")) redirect("/settings");
   const { error, saved, tab } = await searchParams;
   const current = tab === "messages" ? "messages" : "groups";
-  const [zalo, queue, agentSeen] = await Promise.all([loadZaloPublicStatus(), zaloOutboxCounts(), loadZaloAgentSeen()]);
+  const [zalo, queue, agentSeen, agentVersion] = await Promise.all([
+    loadZaloPublicStatus(),
+    zaloOutboxCounts(),
+    loadZaloAgentSeen(),
+    loadZaloAgentVersion(),
+  ]);
   const agentOnline = agentSeenFresh(agentSeen);
+  const agentStatus = zaloWinVersionStatus(agentVersion, agentOnline);
   const webhookUrl = sepayWebhookUrl(await platformOrigin());
   const savedText = saved ? SAVED[saved] || "" : "";
 
@@ -75,9 +82,15 @@ export default async function ZaloSettingsPage({
             <input type="checkbox" name="enabled" defaultChecked={zalo.enabled} />
             <span className="text-sm font-semibold">Bật gửi tin Zalo</span>
           </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone={agentOnline ? "ok" : "warn"}>{agentOnline ? "online" : "offline"}</Chip>
+            <Chip tone={agentStatus.tone}>{agentStatus.label}</Chip>
+            {agentVersion ? <Chip tone="neutral">v{agentVersion}</Chip> : null}
+          </div>
           <p className="text-xs leading-5 text-[#5c6665]">
             Tắt thì không xếp tin mới. QR, tải nhóm và gửi tin chạy trên máy local qua hàng đợi D1, không chạy zca-js trên Cloudflare.
-            {` Agent: ${agentOnline ? "online" : "offline"}.`}
+            {` ${agentStatus.detail}`}
+            {` Yêu cầu zalo-win ≥ ${ZALO_WIN_REQUIRED_VERSION}.`}
             {agentSeen ? ` Lần poll gần nhất: ${formatDateTime(agentSeen)}.` : ""}
             {queue.pending ? ` Đang chờ gửi: ${queue.pending}.` : ""}
             {queue.failed ? ` Lỗi: ${queue.failed}.` : ""}

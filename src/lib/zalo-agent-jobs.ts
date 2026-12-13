@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { appSettings, zaloAgentJobs } from "@/db/schema";
 import { nid, nowISO } from "@/lib/datetime";
 import { outboxStatusAfterFailure } from "@/lib/zalo-outbox";
+import { normalizeAgentVersion, zaloAgentVersionKey } from "@/lib/zalo-win-version";
 
 const STALE_MS = 3 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
@@ -186,7 +187,7 @@ export async function finishZaloAgentJob(id: string, claimId: string, ok: boolea
   return true;
 }
 
-export async function touchZaloAgentSeen() {
+export async function touchZaloAgentSeen(version = "") {
   const db = await getDb();
   const at = nowISO();
   await db
@@ -196,12 +197,28 @@ export async function touchZaloAgentSeen() {
       target: appSettings.key,
       set: { value: at, updatedAt: at, updatedBy: "zalo-agent" },
     });
+  const normalized = normalizeAgentVersion(version);
+  if (!normalized) return;
+  const versionKey = zaloAgentVersionKey();
+  await db
+    .insert(appSettings)
+    .values({ key: versionKey, value: normalized, updatedAt: at, updatedBy: "zalo-agent" })
+    .onConflictDoUpdate({
+      target: appSettings.key,
+      set: { value: normalized, updatedAt: at, updatedBy: "zalo-agent" },
+    });
 }
 
 export async function loadZaloAgentSeen() {
   const db = await getDb();
   const row = (await db.select().from(appSettings).where(eq(appSettings.key, AGENT_SEEN)).limit(1))[0];
   return row?.value || "";
+}
+
+export async function loadZaloAgentVersion() {
+  const db = await getDb();
+  const row = (await db.select().from(appSettings).where(eq(appSettings.key, zaloAgentVersionKey())).limit(1))[0];
+  return normalizeAgentVersion(row?.value || "");
 }
 
 export function agentSeenFresh(seenAt: string, withinMs = 20_000) {

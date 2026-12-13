@@ -15,19 +15,20 @@ import {
 } from "@/lib/zalo-outbox";
 import { normalizeZaloPhone, zaloPhonesMatch } from "@/lib/zalo";
 import { saveZaloLogin } from "@/lib/zalo-session";
+import { ZALO_WIN_REQUIRED_VERSION, normalizeAgentVersion } from "@/lib/zalo-win-version";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   if (!(await authorized(request))) return Response.json({ ok: false }, { status: 403 });
-  await touchZaloAgentSeen();
+  await touchZaloAgentSeen(agentVersionFrom(request));
   const [credentials, jobs, commands] = await Promise.all([agentCredentials(), claimZaloOutbox(), claimZaloAgentJobs()]);
-  return Response.json({ ok: true, credentials, jobs, commands });
+  return Response.json({ ok: true, credentials, jobs, commands, requiredVersion: ZALO_WIN_REQUIRED_VERSION });
 }
 
 export async function POST(request: Request) {
   if (!(await authorized(request))) return Response.json({ ok: false }, { status: 403 });
-  await touchZaloAgentSeen();
+  await touchZaloAgentSeen(agentVersionFrom(request));
   const body = (await request.json().catch(() => null)) as {
     type?: string;
     kind?: string;
@@ -88,6 +89,10 @@ export async function POST(request: Request) {
   const credentials = parseAgentCredentials(body?.credentials);
   if (credentials) await rememberAgentCredentials(credentials).catch((error) => console.error("zalo agent cookie", error));
   return Response.json({ ok: saved });
+}
+
+function agentVersionFrom(request: Request) {
+  return normalizeAgentVersion(request.headers.get("x-zalo-agent-version") || "");
 }
 
 async function authorized(request: Request) {
