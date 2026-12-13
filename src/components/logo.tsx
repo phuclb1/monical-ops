@@ -1,5 +1,4 @@
 import Image from "next/image";
-import clsx from "clsx";
 
 export function Logo({
   className,
@@ -17,7 +16,7 @@ export function Logo({
       width={280}
       height={420}
       sizes="(min-width: 768px) 280px, 220px"
-      className={clsx("h-auto", className)}
+      className={className}
       priority={priority}
     />
   );

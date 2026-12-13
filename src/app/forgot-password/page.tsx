@@ -13,7 +13,7 @@ export default async function ForgotPasswordPage({
     <main className="flex min-h-dvh items-center justify-center bg-sand px-4 py-8">
       <div className="w-full max-w-md space-y-4">
         <div className="mx-auto w-44 rounded-xl bg-burgundy p-3">
-          <Logo priority className="w-full" />
+          <Logo priority className="h-auto w-full" />
         </div>
         <Card>
           <h1 className="text-xl font-bold">Tìm lại mật khẩu</h1>

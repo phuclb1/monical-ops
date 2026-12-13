@@ -41,8 +41,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     <div className="md:flex md:min-h-dvh" data-ops-user={user.id}>
       <aside className="sticky top-0 hidden h-dvh w-[260px] shrink-0 flex-col border-r border-line bg-[#fff8ee] md:flex">
         <div className="flex items-center gap-3 border-b border-line px-4 py-4">
-          <div className="overflow-hidden rounded-lg bg-burgundy">
-            <Logo className="h-12 w-9 object-cover object-[center_8%]" />
+          <div className="h-12 w-9 shrink-0 overflow-hidden rounded-lg bg-burgundy">
+            <Logo className="h-full w-full object-cover object-[center_8%]" />
           </div>
           <div>
             <p className="text-sm font-bold leading-tight text-burgundy">Monical</p>
@@ -64,8 +64,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <div className="mx-auto min-h-dvh w-full max-w-md pb-[calc(6.25rem+env(safe-area-inset-bottom))] md:max-w-none md:flex-1 md:pb-0">
         <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-sand px-4 py-2.5 pt-[max(0.5rem,env(safe-area-inset-top))] md:bg-sand/95 md:px-6 md:pt-2 md:backdrop-blur">
           <div className="flex items-center gap-2 md:hidden">
-            <div className="overflow-hidden rounded-lg bg-burgundy">
-              <Logo className="h-11 w-[34px] object-cover object-[center_8%]" />
+            <div className="h-11 w-[34px] shrink-0 overflow-hidden rounded-lg bg-burgundy">
+              <Logo className="h-full w-full object-cover object-[center_8%]" />
             </div>
             <div>
               <p className="text-[11px] font-bold leading-tight text-burgundy">{APP_NAME}</p>

@@ -9,8 +9,8 @@ export function NewsShell({ children }: { children: ReactNode }) {
       <header className="border-b border-line bg-[#fff8ee]/95 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
           <Link href="/tin-tuc" className="flex min-h-11 items-center gap-3">
-            <div className="overflow-hidden rounded-lg bg-burgundy">
-              <Logo className="h-11 w-[34px] object-cover object-[center_8%]" />
+            <div className="h-11 w-[34px] shrink-0 overflow-hidden rounded-lg bg-burgundy">
+              <Logo className="h-full w-full object-cover object-[center_8%]" />
             </div>
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-burgundy">{HOTEL_NAME}</p>

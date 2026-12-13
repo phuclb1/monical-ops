@@ -47,13 +47,13 @@ export default async function PublicRoomAvailabilityPage({
     <div className="min-h-dvh bg-sand">
       <header className="border-b border-line bg-[#fff8ee]/95 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-3 py-2.5 sm:px-4">
-          <Link href="/kiem-tra-phong" className="flex min-h-11 items-center gap-2.5">
-            <div className="overflow-hidden rounded-lg bg-burgundy">
-              <Logo priority className="h-10 w-[31px] object-cover object-[center_8%]" />
+          <Link href="/kiem-tra-phong" className="flex min-h-11 min-w-0 items-center gap-2.5">
+            <div className="h-11 w-[34px] shrink-0 overflow-hidden rounded-lg bg-burgundy">
+              <Logo priority className="h-full w-full object-cover object-[center_8%]" />
             </div>
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-burgundy">{HOTEL_NAME}</p>
-              <p className="text-sm font-semibold">Kiểm tra phòng trống</p>
+            <div className="min-w-0">
+              <p className="truncate text-[11px] font-bold uppercase tracking-[0.14em] text-burgundy">{HOTEL_NAME}</p>
+              <p className="truncate text-sm font-semibold">Kiểm tra phòng trống</p>
             </div>
           </Link>
           <Link href="/login" className="text-sm font-semibold text-burgundy">
@@ -97,14 +97,21 @@ export default async function PublicRoomAvailabilityPage({
             {availableTypeRows.length ? (
               <div className="mt-3 space-y-2">
                 {availableTypeRows.map((typeRow) => {
-                  const listedRate = catalogRate(typeByName[typeRow.type], checkIn);
+                  const roomType = typeByName[typeRow.type];
+                  const listedRate = catalogRate(roomType, checkIn);
+                  const adults = roomType?.adults || 0;
                   return (
                     <div
                       key={typeRow.type}
                       className="card flex items-center justify-between gap-3 p-3.5"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-bold">{typeRow.type}</p>
+                        <p className="flex min-w-0 items-baseline gap-1.5 text-sm font-bold">
+                          <span className="truncate">{typeRow.type}</span>
+                          {adults > 0 ? (
+                            <span className="shrink-0 font-semibold text-[#5c6665]">· {adults} NL</span>
+                          ) : null}
+                        </p>
                         <p className="mt-0.5 text-xs font-semibold text-[#1b7a4e]">
                           Còn {typeRow.available} phòng
                         </p>

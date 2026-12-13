@@ -12,7 +12,7 @@ export default async function LoginPage({
     <main className="min-h-dvh min-h-[100dvh] bg-burgundy md:grid md:grid-cols-[1.1fr_min(440px,42vw)]">
       <section className="flex items-center justify-center px-5 py-8 pt-[max(2rem,calc(env(safe-area-inset-top)+0.75rem))] md:px-16 md:py-10">
         <div className="w-[220px] md:w-[280px]">
-          <Logo priority className="w-full" />
+          <Logo priority className="h-auto w-full" />
         </div>
       </section>
 
