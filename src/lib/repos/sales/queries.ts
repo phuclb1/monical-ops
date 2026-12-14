@@ -504,11 +504,12 @@ export async function salesGantt(from: string, toExclusive: string) {
         .sort((a, b) => a.start - b.start);
       return { room, bars };
     });
-  const lineById = quoteLinesBySaleId(sales.filter((sale) => isGanttSaleStatus(sale.status)));
+  const live = active.filter((sale) => isActiveSaleStatus(sale.status));
+  const lineById = quoteLinesBySaleId(live);
   let soldNights = 0;
   let revenue = 0;
   for (const date of days) {
-    for (const sale of active) {
+    for (const sale of live) {
       if (!occupiesNight(sale.checkIn, sale.checkOut, date)) continue;
       soldNights += 1;
       revenue += nightlyNetFromLine(lineById.get(sale.id));

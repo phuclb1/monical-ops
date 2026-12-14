@@ -22,6 +22,7 @@ const KIND_LABEL: Record<string, string> = {
   reserved: "Chưa nhận",
   inhouse: "Đang ở",
   departed: "Đã trả",
+  no_show: "No-show",
   ooo: "OOO",
 };
 
@@ -30,6 +31,7 @@ const TILE: Record<string, string> = {
   reserved: "border-[#e8c9a0] bg-[#fff1d2]",
   inhouse: "border-[#c9e6e4] bg-[#dceeee]",
   departed: "border-[#cfcfcf] bg-[#e6e6e6]",
+  no_show: "border-[#f1c7c7] bg-[#fde8e8]",
   ooo: "border-[#f1c7c7] bg-[#fde8e8]",
 };
 
@@ -245,8 +247,14 @@ export default async function SalesPage({
           {Object.entries(KIND_LABEL).map(([key, label]) => (
             <span
               key={key}
-              className={`rounded-full border px-2 py-1 ${TILE[key]} ${key === "departed" ? "gantt-legend-departed" : ""}`}
-              style={key === "departed" ? { backgroundColor: "#e6e6e6", borderColor: "#cfcfcf" } : undefined}
+              className={`rounded-full border px-2 py-1 ${TILE[key]} ${key === "departed" ? "gantt-legend-departed" : ""} ${key === "no_show" ? "gantt-legend-no-show" : ""}`}
+              style={
+                key === "departed"
+                  ? { backgroundColor: "#e6e6e6", borderColor: "#cfcfcf" }
+                  : key === "no_show"
+                    ? { backgroundColor: "#fde8e8", borderColor: "#f1c7c7" }
+                    : undefined
+              }
             >
               {label}
             </span>
@@ -301,7 +309,7 @@ export default async function SalesPage({
                       {row.rooms[0].checkIn} → {row.rooms[0].checkOut} · {row.rooms.map((sale) => `P.${sale.room?.number}`).join(" · ")} · {SALE_SOURCE_LABEL[row.rooms[0].source as SaleSource] || row.rooms[0].source}
                     </p>
                   </div>
-                  <Chip tone={row.status === "inhouse" ? "ok" : row.status === "departed" ? "neutral" : "gold"}>{SALE_STATUS_LABEL[row.status as SaleStatus]}</Chip>
+                  <Chip tone={row.status === "inhouse" ? "ok" : row.status === "departed" ? "neutral" : row.status === "no_show" ? "warn" : "gold"}>{SALE_STATUS_LABEL[row.status as SaleStatus]}</Chip>
                 </>
                 );
                 const className = "flex min-h-14 items-center justify-between gap-2 rounded-xl bg-sand px-3 py-2.5";

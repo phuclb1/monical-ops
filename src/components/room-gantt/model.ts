@@ -4,11 +4,16 @@ export const BAR: Record<string, string> = {
   reserved: "bg-[#fff1d2] text-[#8a6a22] ring-1 ring-[#e8c9a0]",
   inhouse: "bg-[#dceeee] text-[#0f4c4c] ring-1 ring-[#c9e6e4]",
   departed: "bg-[#e6e6e6] text-[#5c5c5c] ring-1 ring-[#cfcfcf]",
+  no_show: "bg-[#fde8e8] text-[#9b2c2c] ring-1 ring-[#f1c7c7]",
 };
 
 export function ganttBarTone(status: string) {
-  if (status === "inhouse" || status === "departed") return status;
+  if (status === "inhouse" || status === "departed" || status === "no_show") return status;
   return "reserved";
+}
+
+export function ganttBarBlocksNights(status: string) {
+  return status === "reserved" || status === "inhouse";
 }
 
 export const DRAG_PX = 8;
@@ -32,7 +37,8 @@ export type GanttSale = {
 
 export function saleTitle(sale: GanttSale) {
   const parking = parkingLabel(sale.cars, sale.bikes);
-  const action = sale.status === "departed" ? "đã trả phòng" : "kéo để đổi phòng / ngày";
+  const action =
+    sale.status === "departed" ? "đã trả phòng" : sale.status === "no_show" ? "no-show" : "kéo để đổi phòng / ngày";
   return `${sale.guestName} · ${sale.checkIn} → ${sale.checkOut}${parking !== "—" ? ` · ${parking}` : ""} — ${action}`;
 }
 
@@ -114,6 +120,7 @@ export function rangeOpen(row: GanttRow, start: number, nights: number, exceptId
   const end = start + nights;
   for (const bar of row.bars) {
     if (bar.sale.id === exceptId) continue;
+    if (!ganttBarBlocksNights(bar.sale.status)) continue;
     const a = Math.max(0, bar.nightStart);
     const b = Math.min(dayCount, bar.nightEnd);
     if (b <= a) continue;

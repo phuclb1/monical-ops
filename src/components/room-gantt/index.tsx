@@ -8,7 +8,7 @@ import { withChartReturn } from "@/lib/chart-return";
 import { WEEKDAYS, addDaysVN, formatDateNumeric, weekdayISO } from "@/lib/datetime";
 import { bookingKey, catalogRate, isOtaSource, nightsBetween, rateForRoomMove, roomMoveKind } from "@/lib/sales";
 import { GanttUpgradeDialog } from "./dialog";
-import { BAR, DRAG_PX, ganttBarTone, ganttSections, quoteTotal, rangeOpen, saleTitle, type ConfirmState, type DragState, type GanttGroup, type GanttRow, type GanttSale, type Hover, type RoomType } from "./model";
+import { BAR, DRAG_PX, ganttBarBlocksNights, ganttBarTone, ganttSections, quoteTotal, rangeOpen, saleTitle, type ConfirmState, type DragState, type GanttGroup, type GanttRow, type GanttSale, type Hover, type RoomType } from "./model";
 
 export function RoomGantt({
   days,
@@ -107,7 +107,7 @@ export function RoomGantt({
 
   function onBarDown(event: ReactPointerEvent<HTMLButtonElement>, sale: GanttSale, fromRoomId: string, nightStart: number, visualStart: number, visualEnd: number) {
     if (readOnly || event.button !== 0 || pending) return;
-    if (sale.status === "departed") return;
+    if (!ganttBarBlocksNights(sale.status)) return;
     event.preventDefault();
     const bar = event.currentTarget;
     const box = bar.getBoundingClientRect();
@@ -190,6 +190,7 @@ export function RoomGantt({
               {section.rows.map((row) => {
                 const occupied = new Set<number>();
                 for (const bar of row.bars) {
+                  if (!ganttBarBlocksNights(bar.sale.status)) continue;
                   for (let i = bar.nightStart; i < bar.nightEnd; i += 1) occupied.add(i);
                 }
                 const drop =
@@ -241,17 +242,21 @@ export function RoomGantt({
                         const dragging = drag?.sale.id === bar.sale.id;
                         const span = Math.max(0.5, bar.end - bar.start);
                         const checkedOut = bar.sale.status === "departed";
+                        const noShow = bar.sale.status === "no_show";
+                        const locked = checkedOut || noShow;
                         return (
                           <button
                             key={bar.sale.id}
                             type="button"
-                            className={`room-gantt-bar ${BAR[tone]} ${dragging ? "is-dragging" : ""} ${checkedOut ? "is-departed" : ""} ${readOnly ? "is-readonly" : ""}`}
+                            className={`room-gantt-bar ${BAR[tone]} ${dragging ? "is-dragging" : ""} ${checkedOut ? "is-departed" : ""} ${noShow ? "is-no-show" : ""} ${readOnly || locked ? "is-readonly" : ""}`}
                             style={{
                               left: `calc(${(bar.start / days.length) * 100}% + 1px)`,
                               width: `calc(${(span / days.length) * 100}% - 2px)`,
                               ...(checkedOut
                                 ? { backgroundColor: "#e6e6e6", color: "#5c5c5c", boxShadow: "0 0 0 1px #cfcfcf" }
-                                : {}),
+                                : noShow
+                                  ? { backgroundColor: "#fde8e8", color: "#9b2c2c", boxShadow: "0 0 0 1px #f1c7c7" }
+                                  : {}),
                             }}
                             title={readOnly ? `${bar.sale.guestName} · ${bar.sale.checkIn} → ${bar.sale.checkOut}` : saleTitle(bar.sale)}
                             onPointerDown={readOnly ? undefined : (event) => onBarDown(event, bar.sale, row.room.id, bar.nightStart, bar.start, bar.end)}
@@ -259,7 +264,7 @@ export function RoomGantt({
                             onPointerUp={readOnly ? undefined : onBarUp}
                             onPointerCancel={readOnly ? undefined : () => setDrag(null)}
                             onClick={() => {
-                              if (readOnly || checkedOut) router.push(bookingPath(bar.sale));
+                              if (readOnly || locked) router.push(bookingPath(bar.sale));
                             }}
                             disabled={pending}
                           >

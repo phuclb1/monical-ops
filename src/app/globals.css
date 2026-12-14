@@ -2039,9 +2039,21 @@ label {
   box-shadow: 0 0 0 1px #cfcfcf;
 }
 
+.room-gantt-bar.is-no-show {
+  cursor: pointer;
+  background-color: #fde8e8;
+  color: #9b2c2c;
+  box-shadow: 0 0 0 1px #f1c7c7;
+}
+
 .gantt-legend-departed {
   border-color: #cfcfcf;
   background-color: #e6e6e6;
+}
+
+.gantt-legend-no-show {
+  border-color: #f1c7c7;
+  background-color: #fde8e8;
 }
 
 .room-gantt-scroll.is-dragging .room-gantt-cell.is-open,

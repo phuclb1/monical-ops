@@ -5,6 +5,8 @@ import { PendingSubmit } from "@/components/pending-submit";
 import { Btn } from "@/components/ui";
 import { formatVnd } from "@/lib/sales";
 
+const compact = "min-h-8 w-auto rounded-lg px-2.5 text-xs";
+
 export function OtaSettleListButton({
   bookingId,
   amount,
@@ -20,18 +22,18 @@ export function OtaSettleListButton({
 }) {
   if (settled) {
     return (
-      <Btn type="button" variant="ghost" className="w-full" disabled>
-        Đã nhận công nợ OTA
+      <Btn type="button" variant="ghost" className={compact} disabled>
+        Đã nhận
       </Btn>
     );
   }
   if (!canSettle || amount <= 0) return null;
   return (
-    <form action={settleOtaDebtAction} className="w-full" onClick={(event) => event.stopPropagation()}>
+    <form action={settleOtaDebtAction} className="inline-flex" onClick={(event) => event.stopPropagation()}>
       <input type="hidden" name="bookingId" value={bookingId} />
       <input type="hidden" name="back" value={back} />
-      <PendingSubmit className="w-full" pendingLabel="Đang xác nhận...">
-        Xác nhận đã nhận công nợ OTA · {formatVnd(amount)}
+      <PendingSubmit className={compact} pendingLabel="...">
+        Xác nhận · {formatVnd(amount)}
       </PendingSubmit>
     </form>
   );

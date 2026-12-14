@@ -243,9 +243,10 @@ export default async function OtaRevenuePage({
           <div className="space-y-2">
             {rows.map((row) => {
               const settle = settleById.get(row.id);
+              const showSettle = Boolean(settle && (settle.settled || settle.canSettle));
               return (
-                <div key={row.id} className="rounded-xl bg-sand px-3 py-2">
-                  <Link href={`/sales/bookings/${row.id}`} className="block">
+                <div key={row.id} className="flex items-start gap-2 rounded-xl bg-sand px-3 py-2">
+                  <Link href={`/sales/bookings/${row.id}`} className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="font-bold">{row.guestName}</p>
@@ -261,14 +262,14 @@ export default async function OtaRevenuePage({
                           {row.guestDue ? ` · khách còn ${formatVnd(row.guestDue)}` : ""}
                         </p>
                       </div>
-                      <div className="flex flex-col items-end gap-1">
+                      <div className="flex shrink-0 flex-col items-end gap-1">
                         <Chip tone={STATUS_TONE[row.status as SaleStatus] || "neutral"}>{SALE_STATUS_LABEL[row.status as SaleStatus] || row.status}</Chip>
                         <span className="text-xs font-semibold">{formatVnd(row.gross)}</span>
                       </div>
                     </div>
                   </Link>
-                  {settle && (settle.settled || settle.canSettle) ? (
-                    <div className="mt-2">
+                  {showSettle && settle ? (
+                    <div className="shrink-0 self-center">
                       <OtaSettleListButton
                         bookingId={row.id}
                         amount={settle.amount}

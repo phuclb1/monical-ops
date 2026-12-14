@@ -71,8 +71,8 @@ export function billableSaleRows<T extends { status: string }>(rooms: T[]) {
   return revenue.length ? revenue : rooms;
 }
 
-/** Bookings the room chart draws, and the only rows that keep a room. */
-export const GANTT_SALE_STATUSES = ["reserved", "inhouse", "departed"] as const;
+/** Bookings the room chart draws (history stays visible; only reserved/inhouse block new sales). */
+export const GANTT_SALE_STATUSES = ["reserved", "inhouse", "departed", "no_show"] as const;
 
 export function isGanttSaleStatus(status: string): status is SaleStatus {
   return (GANTT_SALE_STATUSES as readonly string[]).includes(status);

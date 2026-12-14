@@ -72,6 +72,7 @@ test("stay windows and active statuses", () => {
   assert.equal(isActiveSaleStatus("reserved"), true);
   assert.equal(isActiveSaleStatus("cancelled"), false);
   assert.equal(isGanttSaleStatus("departed"), true);
+  assert.equal(isGanttSaleStatus("no_show"), true);
   assert.equal(isGanttSaleStatus("cancelled"), false);
 });
 

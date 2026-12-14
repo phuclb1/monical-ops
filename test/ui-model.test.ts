@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ganttBarTone, ganttSections, quoteTotal, rangeOpen, saleTitle, type GanttRow } from "../src/components/room-gantt/model";
+import { ganttBarBlocksNights, ganttBarTone, ganttSections, quoteTotal, rangeOpen, saleTitle, type GanttRow } from "../src/components/room-gantt/model";
 import {
   clipNightPicks,
   groupRoomsByType,
@@ -203,9 +203,14 @@ test("gantt model: sections, title, quote, open range", () => {
   assert.equal(byType[0].label, "Standard");
   assert.match(saleTitle({ id: "s", roomId: "b", guestName: "Hà", status: "reserved", checkIn: "2026-09-19", checkOut: "2026-09-21", rate: 1, cars: 1 }), /Hà · .+ · 1 ô tô/);
   assert.match(saleTitle({ id: "s", roomId: "b", guestName: "Nam", status: "departed", checkIn: "2026-09-17", checkOut: "2026-09-19", rate: 1 }), /đã trả phòng/);
+  assert.match(saleTitle({ id: "s", roomId: "b", guestName: "Lan", status: "no_show", checkIn: "2026-09-17", checkOut: "2026-09-19", rate: 1 }), /no-show/);
   assert.equal(ganttBarTone("reserved"), "reserved");
   assert.equal(ganttBarTone("inhouse"), "inhouse");
   assert.equal(ganttBarTone("departed"), "departed");
+  assert.equal(ganttBarTone("no_show"), "no_show");
+  assert.equal(ganttBarBlocksNights("reserved"), true);
+  assert.equal(ganttBarBlocksNights("departed"), false);
+  assert.equal(ganttBarBlocksNights("no_show"), false);
   assert.equal(
     quoteTotal({ id: "s", roomId: "b", guestName: "Hà", status: "reserved", checkIn: "2026-09-19", checkOut: "2026-09-21", rate: 1_000_000 }, 1_000_000, "2026-09-19", "2026-09-21"),
     2_000_000,
@@ -213,4 +218,25 @@ test("gantt model: sections, title, quote, open range", () => {
   assert.equal(rangeOpen(rows[1], 0, 2, "other", 7), false);
   assert.equal(rangeOpen(rows[1], 0, 2, "s1", 7), true);
   assert.equal(rangeOpen({ ...rows[1], room: { ...rows[1].room, opsStatus: "ooo" } }, 3, 1, "s1", 7), false);
+  assert.equal(
+    rangeOpen(
+      {
+        ...rows[1],
+        bars: [
+          {
+            sale: { id: "gone", roomId: "b", guestName: "Cũ", status: "departed", checkIn: "2026-09-19", checkOut: "2026-09-21", rate: 1 },
+            start: 0,
+            end: 2,
+            nightStart: 0,
+            nightEnd: 2,
+          },
+        ],
+      },
+      0,
+      2,
+      "other",
+      7,
+    ),
+    true,
+  );
 });

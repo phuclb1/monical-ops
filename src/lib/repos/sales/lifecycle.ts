@@ -355,16 +355,13 @@ export async function checkoutRoomSale(user: SessionUser, id: string, opts?: { s
   if (!before) throw new Error("Không tìm thấy chỗ bán");
   if (before.status !== "inhouse") throw new Error("Chỉ trả phòng khi khách đang ở");
   await assertCheckoutCollected(await getBooking(before.bookingId || before.id));
-  const today = todayVN();
-  const checkOut = today < before.checkOut ? today : before.checkOut;
-  if (checkOut < before.checkIn) throw new Error("Ngày trả không hợp lệ");
   const now = nowISO();
   await db
     .update(t.roomSales)
-    .set({ status: "departed", checkOut, checkedOutAt: now, updatedAt: now, updatedBy: user.id })
+    .set({ status: "departed", checkedOutAt: now, updatedAt: now, updatedBy: user.id })
     .where(eq(t.roomSales.id, id));
   await applySaleRoomState(user.id, { roomId: before.roomId, status: "departed" });
-  await audit(user.id, "room_sale", id, "checkout", before, { status: "departed", checkOut, checkedOutAt: now });
+  await audit(user.id, "room_sale", id, "checkout", before, { status: "departed", checkedOutAt: now });
   if (!opts?.skipMoneySync) await syncBookingMoney(before.bookingId || before.id);
 }
 

@@ -5,9 +5,9 @@ import * as t from "@/db/schema";
 import { notify } from "@/modules/notifications/models/notifications";
 import { nowISO } from "../datetime";
 import { can } from "../permissions";
-import { GANTT_SALE_STATUSES, isActiveSaleStatus } from "../sales";
+import { isActiveSaleStatus } from "../sales";
 import { defaultAdultsForRoomType, floorOf, roomIdOf, slugTypeName } from "../rooms-catalog";
-import { type SessionUser } from "../types";
+import { ACTIVE_SALE_STATUSES, type SessionUser } from "../types";
 import { audit } from "./audit";
 
 export const listRooms = cache(async () => {
@@ -20,7 +20,7 @@ export const listRoomTypes = cache(async () => {
   return db.select().from(t.roomTypes).orderBy(t.roomTypes.sortOrder, t.roomTypes.name);
 });
 
-/** Same bookings the room chart draws. A room change on the chart releases the old room here too. */
+/** Live holds that block new sales. Departed / no-show stay on the chart but free the room. */
 export async function listRoomBusyRanges() {
   const db = await getDb();
   return db
@@ -30,7 +30,7 @@ export async function listRoomBusyRanges() {
       checkOut: t.roomSales.checkOut,
     })
     .from(t.roomSales)
-    .where(inArray(t.roomSales.status, [...GANTT_SALE_STATUSES]));
+    .where(inArray(t.roomSales.status, [...ACTIVE_SALE_STATUSES]));
 }
 
 export async function createRoomType(
