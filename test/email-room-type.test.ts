@@ -17,6 +17,7 @@ import {
 const types: CatalogType[] = [
   { type: "STANDARD", code: "standard", rooms: ["301", "101", "201"] },
   { type: "STANDARD PLUS", code: "standard-view", rooms: ["110", "210"] },
+  { type: "SUPERIOR PLUS", code: "superior-view", rooms: ["220"] },
   { type: "FAMILY", code: "family", rooms: ["301"] },
   { type: "FAMILY PLUS", code: "family-plus", rooms: ["302"] },
   { type: "FAMILY PLUS VIEW", code: "family-view", rooms: ["303"] },
@@ -38,8 +39,10 @@ test("room type matches Ops name exactly and never guesses", () => {
 
 test("bundled map resolves OTA names to Ops types", () => {
   assert.equal(catalogTypeFor("Family View", types)?.type, "FAMILY");
-  assert.equal(catalogTypeFor("Standard - 1 Bed Double Partial City View, Non-Smoking", types)?.type, "STANDARD");
+  assert.equal(catalogTypeFor("Standard - 1 Bed Double Partial City View, Non-Smoking", types)?.type, "STANDARD PLUS");
+  assert.equal(catalogTypeFor("Superior - 1 Queen Bed with Bath View", types)?.type, "SUPERIOR PLUS");
   assert.equal(catalogTypeFor("Standard City View", types)?.type, "STANDARD PLUS");
+  assert.equal(catalogTypeFor("Superior City View", types)?.type, "SUPERIOR PLUS");
   assert.equal(catalogTypeFor("Deluxe", types)?.type, "DELUXE");
 });
 
@@ -57,9 +60,9 @@ test("suggests available rooms from low floor to high within mapped Ops type", (
   } as BookingDraft;
   const suggestion = suggestRoomsForDraft(draft, types);
   assert.equal(suggestion.ok, true);
-  assert.equal(suggestion.opsType, "STANDARD");
-  assert.deepEqual(suggestion.suggested, ["101", "201"]);
-  assert.deepEqual(suggestion.alternatives, ["301"]);
+  assert.equal(suggestion.opsType, "STANDARD PLUS");
+  assert.deepEqual(suggestion.suggested, ["110", "210"]);
+  assert.deepEqual(suggestion.alternatives, []);
 });
 
 test("mapped room type wins and only resolves to an Ops type in the catalog", () => {

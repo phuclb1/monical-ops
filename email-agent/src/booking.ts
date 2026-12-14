@@ -530,8 +530,7 @@ export async function roomCatalog(token: string, from: string, to: string): Prom
 }
 
 export function roomTypeKey(value: string) {
-  return value
-    .split(" - ")[0]
+  let text = value
     .replace(/,/g, " ")
     .replace(/\s+\d+\s+\d*\s*adults?\b.*$/i, "")
     .replace(/\s+\d+\s*adults?\b.*$/i, "")
@@ -540,8 +539,14 @@ export function roomTypeKey(value: string) {
     .toLowerCase()
     .replace(/đ/g, "d")
     .replace(/^\s*phong\s+/, "")
-    .replace(/\s+/g, " ")
     .trim();
+  const parts = text.split(/\s+-\s+/);
+  if (parts.length > 1) {
+    const rest = parts.slice(1).join(" ");
+    const ratePlan = /\b(\d+\s*days?|non.?refundable|breakfast|prepay|pay\s*later|free\s*cancellation|refundable)\b/i.test(rest);
+    text = ratePlan ? parts[0] : parts.join(" ");
+  }
+  return text.replace(/\s+/g, " ").trim();
 }
 
 export function exactCatalogType(wanted: string, types: CatalogType[]) {

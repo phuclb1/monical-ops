@@ -2,6 +2,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { ExportExcelButton } from "@/components/export-excel-button";
+import { OtaSettleListButton } from "@/components/ota-settle-list-button";
 import { ReportTabs } from "@/components/report-tabs";
 import { PendingLink } from "@/components/pending-link";
 import { QueryForm, QuerySubmit } from "@/components/query-form";
@@ -11,8 +12,8 @@ import { listPageSize, pageBounds, parsePage } from "@/lib/booking-desk";
 import { SALE_SOURCE_GROUPS, SALE_SOURCE_LABEL, SALE_STATUS_LABEL } from "@/lib/constants";
 import { formatDateNumeric, formatPeriodLabel } from "@/lib/datetime";
 import { can } from "@/lib/permissions";
-import { listBookingsByCheckIn } from "@/lib/repos";
-import { formatVnd } from "@/lib/sales";
+import { listBookingTransactions, listBookingsByCheckIn } from "@/lib/repos";
+import { bookingInflowSplit, canSettleOtaDebt, formatVnd, isOtaDebt, otaMoneySplit } from "@/lib/sales";
 import { CASH_FLOW_KIND_LABEL, formatOtaRangeLabel, otaRevenueReport, parseOtaReportQuery, type ReportGrain } from "@/lib/sales-report";
 import type { SaleSource, SaleStatus } from "@/lib/types";
 
@@ -63,6 +64,54 @@ export default async function OtaRevenuePage({
   const pageSize = listPageSize((await headers()).get("user-agent"));
   const bounds = pageBounds(report.lines.length, parsePage(raw.page), pageSize);
   const rows = report.lines.slice(bounds.start, bounds.start + bounds.take);
+  const pageBack = hrefFor({
+    grain: query.mode === "period" ? query.grain : undefined,
+    date: query.mode === "period" ? query.date : undefined,
+    from: query.mode === "range" ? query.from : undefined,
+    to: query.mode === "range" ? query.toInclusive : undefined,
+    source: query.source,
+    page: bounds.page,
+  });
+  const bookingById = new Map(bookings.map((row) => [row.id, row]));
+  const txs = await listBookingTransactions(rows.map((row) => row.id));
+  const txsByBooking = new Map<string, typeof txs>();
+  for (const tx of txs) {
+    const list = txsByBooking.get(tx.bookingId) || [];
+    list.push(tx);
+    txsByBooking.set(tx.bookingId, list);
+  }
+  const settleById = new Map(
+    rows.map((row) => {
+      const booking = bookingById.get(row.id);
+      if (!booking || !isOtaDebt(booking.source, booking.otaPaymentMode)) {
+        return [row.id, null] as const;
+      }
+      const transactions = txsByBooking.get(row.id) || [];
+      const withTx = { ...booking, transactions };
+      const inflow = transactions.length ? bookingInflowSplit(transactions) : null;
+      const split = otaMoneySplit({
+        source: booking.source,
+        otaPaymentMode: booking.otaPaymentMode,
+        roomTotal: booking.roomTotal,
+        extrasTotal: booking.extrasTotal,
+        deposit: booking.deposit,
+        refunded: booking.refundTotal ?? inflow?.refunded,
+        guestCollected: inflow?.guestCollected,
+        otaCollected: inflow?.otaCollected,
+        otaCommissionKind: booking.otaCommissionKind,
+        otaCommissionValue: booking.otaCommissionValue,
+        otaCommissionPercent: booking.otaCommissionPercent,
+      });
+      return [
+        row.id,
+        {
+          canSettle: canSettleOtaDebt(withTx),
+          amount: split.otaDue,
+          settled: transactions.some((tx) => tx.kind === "ota"),
+        },
+      ] as const;
+    }),
+  );
   const year = query.from.slice(0, 4);
   const periodLabel = query.mode === "range" ? formatOtaRangeLabel(query) : formatPeriodLabel(query.grain, query.from);
   const exportHref = hrefFor({
@@ -192,30 +241,46 @@ export default async function OtaRevenuePage({
         <h2 className="mb-2 font-bold">Khách OTA ({report.lines.length})</h2>
         {rows.length ? (
           <div className="space-y-2">
-            {rows.map((row) => (
-              <Link key={row.id} href={`/sales/bookings/${row.id}`} className="block rounded-xl bg-sand px-3 py-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-bold">{row.guestName}</p>
-                    <p className="text-xs text-[#5c6665]">
-                      {SALE_SOURCE_LABEL[row.source as SaleSource] || row.source} · {row.code} · {row.roomLabel}
-                    </p>
-                    <p className="text-xs text-[#5c6665]">
-                      {formatDateNumeric(row.checkIn)} → {formatDateNumeric(row.checkOut)} · {row.nights} đêm
-                    </p>
-                    <p className="mt-1 text-xs text-[#5c6665]">
-                      {CASH_FLOW_KIND_LABEL[row.kind]} · hoa hồng {formatVnd(row.commission)} · net {formatVnd(row.net)}
-                      {row.receivable ? ` · phải thu ${formatVnd(row.receivable)}` : ""}
-                      {row.guestDue ? ` · khách còn ${formatVnd(row.guestDue)}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex flex-col items-end gap-1">
-                    <Chip tone={STATUS_TONE[row.status as SaleStatus] || "neutral"}>{SALE_STATUS_LABEL[row.status as SaleStatus] || row.status}</Chip>
-                    <span className="text-xs font-semibold">{formatVnd(row.gross)}</span>
-                  </div>
+            {rows.map((row) => {
+              const settle = settleById.get(row.id);
+              return (
+                <div key={row.id} className="rounded-xl bg-sand px-3 py-2">
+                  <Link href={`/sales/bookings/${row.id}`} className="block">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-bold">{row.guestName}</p>
+                        <p className="text-xs text-[#5c6665]">
+                          {SALE_SOURCE_LABEL[row.source as SaleSource] || row.source} · {row.code} · {row.roomLabel}
+                        </p>
+                        <p className="text-xs text-[#5c6665]">
+                          {formatDateNumeric(row.checkIn)} → {formatDateNumeric(row.checkOut)} · {row.nights} đêm
+                        </p>
+                        <p className="mt-1 text-xs text-[#5c6665]">
+                          {CASH_FLOW_KIND_LABEL[row.kind]} · hoa hồng {formatVnd(row.commission)} · net {formatVnd(row.net)}
+                          {row.receivable ? ` · phải thu ${formatVnd(row.receivable)}` : ""}
+                          {row.guestDue ? ` · khách còn ${formatVnd(row.guestDue)}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex flex-col items-end gap-1">
+                        <Chip tone={STATUS_TONE[row.status as SaleStatus] || "neutral"}>{SALE_STATUS_LABEL[row.status as SaleStatus] || row.status}</Chip>
+                        <span className="text-xs font-semibold">{formatVnd(row.gross)}</span>
+                      </div>
+                    </div>
+                  </Link>
+                  {settle && (settle.settled || settle.canSettle) ? (
+                    <div className="mt-2">
+                      <OtaSettleListButton
+                        bookingId={row.id}
+                        amount={settle.amount}
+                        settled={settle.settled}
+                        canSettle={settle.canSettle}
+                        back={pageBack}
+                      />
+                    </div>
+                  ) : null}
                 </div>
-              </Link>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <Empty title="Không có khách OTA trong kỳ" text="Đổi tháng, quý, năm hoặc chọn một khoảng ngày." />

@@ -240,7 +240,7 @@ export async function updateBookingDepositAction(formData: FormData) {
 export async function settleOtaDebtAction(formData: FormData) {
   const user = await requireSales();
   const bookingId = String(formData.get("bookingId") || "");
-  const back = `/sales/bookings/${bookingId}`;
+  const back = actionBack(formData, `/sales/bookings/${bookingId}`);
   try {
     assertActionPace(user.id, "ota-settle", bookingId);
     await repo.settleOtaDebt(user, bookingId, {
@@ -253,6 +253,7 @@ export async function settleOtaDebtAction(formData: FormData) {
   }
   refresh();
   revalidatePath(back);
+  revalidatePath("/reports/ota");
   redirect(back);
 }
 
