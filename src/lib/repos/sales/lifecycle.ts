@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { getDb } from "@/db";
 import * as t from "@/db/schema";
 import { nowISO, todayVN } from "../../datetime";
@@ -288,7 +288,27 @@ async function releaseStayAfterSaleClose(actorId: string, sale: { roomId: string
     );
 }
 
-export async function cancelBooking(user: SessionUser, bookingId: string, asNoShow = false, opts?: { refundDeposit?: boolean }) {
+async function saveCancelSourceEmail(bookingId: string, email?: { sourceEmail?: string; sourceEmailImage?: string }) {
+  const sourceEmail = email?.sourceEmail?.trim() || "";
+  const sourceEmailImage = email?.sourceEmailImage?.trim() || "";
+  if (!sourceEmail && !sourceEmailImage) return;
+  const db = await getDb();
+  await db
+    .update(t.roomSales)
+    .set({
+      cancelSourceEmail: sourceEmail || null,
+      cancelSourceEmailImage: sourceEmailImage || null,
+      updatedAt: nowISO(),
+    })
+    .where(or(eq(t.roomSales.bookingId, bookingId), eq(t.roomSales.id, bookingId)));
+}
+
+export async function cancelBooking(
+  user: SessionUser,
+  bookingId: string,
+  asNoShow = false,
+  opts?: { refundDeposit?: boolean; sourceEmail?: string; sourceEmailImage?: string },
+) {
   assertCanCancel(user);
   const booking = await getBooking(bookingId);
   if (!booking) throw new Error("Không tìm thấy booking");
@@ -297,6 +317,7 @@ export async function cancelBooking(user: SessionUser, bookingId: string, asNoSh
   if (asNoShow && active.some((row) => row.status !== "reserved")) {
     throw new Error("No-show chỉ khi mọi phòng còn giữ chỗ");
   }
+  await saveCancelSourceEmail(booking.id, opts);
   const refundDeposit = Boolean(opts?.refundDeposit) && !isOtaSource(booking.source);
   if (refundDeposit) {
     const hold = collectedSplit(salePaid(booking).deposit, booking.checkinPaid).hold;

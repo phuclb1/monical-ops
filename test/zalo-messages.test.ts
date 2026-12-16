@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeZaloGroups, normalizeZaloMessages, scheduleIsDue } from "../src/lib/zalo-messages";
+import { normalizeZaloGroups, normalizeZaloMessages, scheduleIsDue, zaloBookingImage, zaloCreatedEvent } from "../src/lib/zalo-messages";
 
 const at = (hhmm: string) => {
   const [hour, minute] = hhmm.split(":").map(Number);
@@ -35,12 +35,21 @@ test("nhóm và tin đọc từ cấu hình cũ khi chưa có bản mới", () =
   const messages = normalizeZaloMessages(undefined, legacy);
   const daily = messages.find((item) => item.id === "daily-reception");
   const created = messages.find((item) => item.id === "booking-created");
+  const createdOta = messages.find((item) => item.id === "booking-created-ota");
   assert.equal(daily?.template.includes("{{dsCheckin}}"), true);
   assert.equal(daily?.time, "07:00");
   assert.equal(daily?.kind, "schedule");
   assert.equal(created?.template, "Đã tạo booking {{ma}}\nNgười tạo: {{tao}}");
   assert.equal(created?.event, "booking_created");
   assert.equal(created?.group, "booking");
+  assert.equal(createdOta?.event, "booking_created_ota");
+  assert.equal(createdOta?.group, "booking");
+  assert.equal(
+    createdOta?.template,
+    "Khách: {{khach}}\nPhòng: {{phong}}\nNhận {{nhan}} · trả {{tra}}\nĂn sáng: {{anSang}}\nTổng: {{tong}}\nHoa hồng: {{hoaHong}}\nPhải thu: {{congNo}}",
+  );
+  assert.equal(zaloCreatedEvent(false), "booking_created");
+  assert.equal(zaloCreatedEvent(true), "booking_created_ota");
   const updated = messages.find((item) => item.id === "booking-updated");
   assert.equal(updated?.template, "Sửa booking {{ma}}\n{{suaGi}}\nNgười sửa: {{sua}}\nNgười duyệt: {{duyet}}");
   const checkinPaid = messages.find((item) => item.id === "booking-checkin-paid");
@@ -54,6 +63,12 @@ test("nhóm và tin đọc từ cấu hình cũ khi chưa có bản mới", () =
   assert.equal(cancelled?.group, "booking");
   assert.match(cancelled?.template || "", /Đã hủy booking \{\{ma\}\}/);
   assert.match(cancelled?.template || "", /Người hủy: \{\{huyBoi\}\}/);
+  assert.equal(zaloBookingImage("booking_created", { sourceEmailImage: "new-shot", cancelSourceEmailImage: "cancel-shot" }), "new-shot");
+  assert.equal(zaloBookingImage("booking_created_ota", { sourceEmailImage: "new-shot", cancelSourceEmailImage: "cancel-shot" }), "new-shot");
+  assert.equal(zaloBookingImage("booking_cancelled", { sourceEmailImage: "new-shot", cancelSourceEmailImage: "cancel-shot" }), "cancel-shot");
+  assert.equal(zaloBookingImage("booking_cancelled", { sourceEmailImage: "new-shot" }), "");
+  assert.equal(zaloBookingImage("booking_updated", { sourceEmailImage: "new-shot", cancelSourceEmailImage: "cancel-shot" }), "");
+
   const moneyIn = messages.find((item) => item.id === "money-in");
   assert.equal(moneyIn?.event, "money_in");
   assert.equal(moneyIn?.group, "accounting");

@@ -35,12 +35,21 @@ export const ZALO_MESSAGE_DEFS = [
   },
   {
     id: "booking-created",
-    name: "Booking mới",
+    name: "Booking mới trực tiếp",
     kind: "trigger" as const,
     event: "booking_created" as const,
     group: "booking" as const,
     fields: "{{ma}} {{khach}} {{phong}} {{nhan}} {{tra}} {{anSang}} {{tien}} {{tong}} {{tongSauCk}} {{datCoc}} {{phuThu}} {{conPhaiThu}} {{hoaHong}} {{congNo}} {{tao}}",
     template: "Đã tạo booking {{ma}}\nKhách: {{khach}}\nPhòng: {{phong}}\nNhận {{nhan}} · trả {{tra}}\nĂn sáng: {{anSang}}\n{{tien}}\nNgười tạo: {{tao}}",
+  },
+  {
+    id: "booking-created-ota",
+    name: "Booking mới OTA",
+    kind: "trigger" as const,
+    event: "booking_created_ota" as const,
+    group: "booking" as const,
+    fields: "{{khach}} {{phong}} {{nhan}} {{tra}} {{anSang}} {{tong}} {{hoaHong}} {{congNo}}",
+    template: "Khách: {{khach}}\nPhòng: {{phong}}\nNhận {{nhan}} · trả {{tra}}\nĂn sáng: {{anSang}}\nTổng: {{tong}}\nHoa hồng: {{hoaHong}}\nPhải thu: {{congNo}}",
   },
   {
     id: "booking-updated",
@@ -107,7 +116,26 @@ const PREVIOUS_MESSAGE_TEMPLATES: Record<string, string[]> = {
   ],
 };
 
-export type ZaloMessageEvent = "booking_created" | "booking_updated" | "booking_checkin_paid" | "booking_cancelled" | "money_in";
+export type ZaloMessageEvent =
+  | "booking_created"
+  | "booking_created_ota"
+  | "booking_updated"
+  | "booking_checkin_paid"
+  | "booking_cancelled"
+  | "money_in";
+
+export function zaloCreatedEvent(ota: boolean): ZaloMessageEvent {
+  return ota ? "booking_created_ota" : "booking_created";
+}
+
+export function zaloBookingImage(
+  event: ZaloMessageEvent,
+  booking: { sourceEmailImage?: string | null; cancelSourceEmailImage?: string | null },
+) {
+  if (event === "booking_created" || event === "booking_created_ota") return String(booking.sourceEmailImage || "").trim();
+  if (event === "booking_cancelled") return String(booking.cancelSourceEmailImage || "").trim();
+  return "";
+}
 
 export type ZaloMessage = {
   id: string;

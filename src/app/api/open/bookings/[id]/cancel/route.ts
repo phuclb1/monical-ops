@@ -17,8 +17,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const { id } = await context.params;
   const current = await getOpenBooking(id);
   if (!current) return NextResponse.json({ ok: false, error: "Không tìm thấy booking" }, { status: 404 });
+  const body = (await request.json().catch(() => ({}))) as { sourceEmail?: unknown; sourceEmailImage?: unknown };
   try {
-    await cancelBooking(openApiActor(), current.id);
+    await cancelBooking(openApiActor(), current.id, false, {
+      sourceEmail: String(body.sourceEmail || "").slice(0, 120_000),
+      sourceEmailImage: String(body.sourceEmailImage || "").slice(0, 900_000),
+    });
   } catch (error) {
     return NextResponse.json({ ok: false, error: (error as Error).message || "Không huỷ được booking" }, { status: 400 });
   }

@@ -150,6 +150,37 @@ test("mẫu booking và lễ tân điền đúng chỗ", () => {
     due: 0,
   });
   assert.equal(filled.tien, ota);
+  assert.equal(
+    renderZaloTemplate(
+      "Khách: {{khach}}\nPhòng: {{phong}}\nNhận {{nhan}} · trả {{tra}}\nĂn sáng: {{anSang}}\nTổng: {{tong}}\nHoa hồng: {{hoaHong}}\nPhải thu: {{congNo}}",
+      bookingZaloVars({
+        code: "BK-12-246",
+        source: "Agoda",
+        guest: "YIXIN CAI - Agoda - 1810865021",
+        rooms: "P.305",
+        hang: "Deluxe",
+        invoice: false,
+        roomSubtotal: 1_148_000,
+        discount: 0,
+        afterDiscount: 1_148_000,
+        deposit: 0,
+        dueAtCheckin: 0,
+        breakfast: "Có",
+        ota: true,
+        extras: 0,
+        commission: 172_200,
+        debt: 975_800,
+        createdBy: "Monical Agent",
+        editedBy: "—",
+        approvedBy: "Không cần duyệt",
+        edited: "",
+        checkIn: "2026-12-18",
+        checkOut: "2026-12-19",
+        due: 1_148_000,
+      }),
+    ),
+    "Khách: YIXIN CAI - Agoda - 1810865021\nPhòng: P.305\nNhận 18/12/2026 · trả 19/12/2026\nĂn sáng: Có\nTổng: 1.148.000₫\nHoa hồng: 172.200₫\nPhải thu: 975.800₫",
+  );
 
   const stats = receptionDigest(
     [

@@ -319,6 +319,22 @@ export default async function BookingDetailPage({
                 </Fold>
               </div>
             ) : null}
+            {booking.cancelSourceEmailImage || booking.cancelSourceEmail ? (
+              <div className="mt-3">
+                <Fold title="Email huỷ OTA">
+                  {booking.cancelSourceEmailImage ? (
+                    <img
+                      src={`data:image/jpeg;base64,${booking.cancelSourceEmailImage}`}
+                      alt="Screenshot email huỷ OTA"
+                      className="mx-auto max-h-[70vh] w-auto max-w-full rounded-lg border border-line"
+                    />
+                  ) : null}
+                  {booking.cancelSourceEmail ? (
+                    <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs text-[#5c6665]">{booking.cancelSourceEmail}</pre>
+                  ) : null}
+                </Fold>
+              </div>
+            ) : null}
             <p className="mt-1 text-sm">{booking.invoiceRequested ? "Yêu cầu xuất hóa đơn" : "Không xuất hóa đơn"}</p>
             <div className="mt-3 border-t border-line pt-3">
               <p className="mb-2 text-xs font-semibold text-[#5c6665]">Giao dịch</p>

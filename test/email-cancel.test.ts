@@ -6,9 +6,14 @@ import {
   cancelText,
   draftRoomNumbers,
   extractBooking,
+  isBookingChange,
+  isBookingMail,
   isCancelBooking,
   isNewBooking,
   roomsNeeded,
+  amendChanges,
+  amendText,
+  guestBaseName,
 } from "../email-agent/src/booking";
 
 const subject = "Cancelled Booking - Agoda cho Nguyễn Hồ Thu Vân 2074830771_HQ6847";
@@ -22,6 +27,34 @@ test("Agoda Booking ID CONFIRMED/CANCELLED subjects map to new or cancel with nu
   assert.equal(isCancelBooking(cancelled), true);
   assert.equal(isNewBooking(cancelled), false);
   assert.equal(extractBooking(cancelled)?.pmsCode, "1809641900");
+});
+
+test("Agoda AMENDED mail is a booking change, not a new or cancel mail", () => {
+  const mail = { subject: "Agoda Booking ID 1801411059 - AMENDED Hotel Country: Vietnam", text: "Customer First Name: Kong\nCustomer Last Name: Chi Leung\nCheck-in: December 24, 2026\nCheck-out: December 28, 2026" };
+  assert.equal(isBookingChange(mail), true);
+  assert.equal(isNewBooking(mail), false);
+  assert.equal(isCancelBooking(mail), false);
+  assert.equal(isBookingMail(mail), true);
+  assert.equal(extractBooking(mail)?.pmsCode, "1801411059");
+  assert.equal(guestBaseName("kong chi leung - Agoda - 1801411059_HQ6847"), "kong chi leung");
+  const draft = extractBooking(mail);
+  assert.ok(draft);
+  const ops = {
+    id: "1",
+    code: "BK-11-265",
+    guestName: "kong chi leung - Agoda - 1801411059_HQ6847",
+    checkIn: "2026-12-24",
+    checkOut: "2026-12-27",
+    adults: 2,
+    children: 0,
+    total: 1000000,
+    rooms: [{ saleId: "s1", roomNumber: "105", roomType: "STANDARD", checkIn: "2026-12-24", checkOut: "2026-12-27", adults: 2, children: 0, breakfast: true }],
+  };
+  draft.checkOut = "2026-12-28";
+  draft.adults = 2;
+  const changes = amendChanges(ops, draft, "STANDARD");
+  assert.equal(changes.some((row) => row.includes("Trả:")), true);
+  assert.match(amendText(draft, ops, changes), /Bấm xác nhận để sửa booking trên Ops/);
 });
 
 test("new Agoda mail logs total, room count, commission and debt", () => {

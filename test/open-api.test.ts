@@ -345,6 +345,8 @@ test("ký HMAC webhook và gửi header event", async () => {
       sourceEmail: null,
       sourceEmailImage: null,
       total: 0,
+      otaCommissionKind: "percent",
+      otaCommissionValue: 0,
       deposit: 0,
       rooms: [],
       createdAt: "2026-10-12T00:00:00.000Z",

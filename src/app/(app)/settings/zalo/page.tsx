@@ -22,7 +22,8 @@ const SAVED: Record<string, string> = {
   accounting: "Đã lưu nhóm kế toán.",
   "daily-reception": "Đã lưu bản tin lễ tân.",
   "daily-breakfast": "Đã lưu báo cáo ăn sáng.",
-  "booking-created": "Đã lưu tin booking mới.",
+  "booking-created": "Đã lưu tin booking mới trực tiếp.",
+  "booking-created-ota": "Đã lưu tin booking mới OTA.",
   "booking-updated": "Đã lưu tin sửa booking.",
   "booking-checkin-paid": "Đã lưu tin check-in đã thu đủ.",
   "booking-cancelled": "Đã lưu tin hủy booking.",
@@ -34,7 +35,8 @@ const SAVED: Record<string, string> = {
 };
 
 const EVENT_LABEL = {
-  booking_created: "khi có booking mới",
+  booking_created: "khi có booking trực tiếp mới",
+  booking_created_ota: "khi có booking OTA mới",
   booking_updated: "khi sửa booking",
   booking_checkin_paid: "khi khách check-in và đã thu đủ tiền",
   booking_cancelled: "khi hủy booking",

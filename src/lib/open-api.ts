@@ -1,7 +1,8 @@
 import { SALE_SOURCE_LABEL } from "@/lib/constants";
-import { catalogRate, isOpsBookingCode, isOtaSource, parseMoney, parseSaleSource, withChannelCode } from "@/lib/sales";
+import { catalogRate, isActiveSaleStatus, isOpsBookingCode, isOtaSource, parseMoney, parseSaleSource, rangesOverlap, withChannelCode } from "@/lib/sales";
 import { loadOpenApiToken } from "@/lib/open-api-settings";
-import { listRooms, listRoomTypes } from "@/lib/repos/rooms";
+import { listRoomBusyRanges, listRooms, listRoomTypes } from "@/lib/repos/rooms";
+import { addRoomsToBooking, updateBooking } from "@/lib/repos/sales";
 import { bookingsByIds, findBookingRefByPmsCode, getBooking, listOpenBookingRefs } from "@/lib/repos/sales/queries";
 import type { SaleInput } from "@/lib/repos/sales/helpers";
 import type { SessionUser } from "@/lib/types";
@@ -101,6 +102,8 @@ export type OpenBooking = {
   sourceEmail: string | null;
   sourceEmailImage: string | null;
   total: number;
+  otaCommissionKind: "percent" | "amount";
+  otaCommissionValue: number;
   deposit: number;
   rooms: OpenBookingRoom[];
   createdAt: string;
@@ -158,7 +161,9 @@ export function serializeOpenBooking(booking: BookingView): OpenBooking {
     notes: booking.notes,
     sourceEmail: booking.sourceEmail || null,
     sourceEmailImage: booking.sourceEmailImage || null,
-    total: booking.total,
+    total: booking.roomTotal || booking.total,
+    otaCommissionKind: booking.otaCommissionKind === "amount" ? "amount" : "percent",
+    otaCommissionValue: booking.otaCommissionValue || 0,
     deposit: booking.deposit,
     rooms: booking.rooms.map((row) => ({
       saleId: row.id,
@@ -484,4 +489,124 @@ function asStringList(value: unknown) {
   if (Array.isArray(value)) return value.map((row) => text(row)).filter(Boolean);
   const single = text(value);
   return single ? [single] : [];
+}
+
+export type OpenBookingAmendDraft = {
+  guestName: string;
+  checkIn: string;
+  checkOut: string;
+  adults: number;
+  children: number;
+  breakfast: boolean;
+  roomType: string;
+  roomCount: number;
+  otaTotal: number;
+  commission: number;
+  commissionKind: "percent" | "amount";
+};
+
+export function parseOpenBookingAmend(body: unknown): OpenBookingAmendDraft {
+  const record = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+  const checkIn = dateOf(record.checkIn);
+  const checkOut = dateOf(record.checkOut);
+  if (!checkIn || !checkOut || checkOut <= checkIn) throw new Error("Ngày nhận / trả không hợp lệ");
+  const commissionKind = text(record.commissionKind).toLowerCase() === "percent" ? "percent" : "amount";
+  return {
+    guestName: text(record.guestName),
+    checkIn,
+    checkOut,
+    adults: Math.max(1, Math.round(Number(record.adults) || 1)),
+    children: Math.max(0, Math.round(Number(record.children) || 0)),
+    breakfast: record.breakfast !== false,
+    roomType: text(record.roomType),
+    roomCount: Math.max(1, Math.round(Number(record.roomCount) || 1)),
+    otaTotal: moneyOf(record.otaTotal),
+    commission: moneyOf(record.commission),
+    commissionKind,
+  };
+}
+
+function guestWithChannel(current: string, nextGuest: string) {
+  const suffix = current.match(/(\s+-\s+\S+\s+-\s+\S+)$/)?.[1] || "";
+  const base = nextGuest.replace(/(\s+-\s+\S+\s+-\s+\S+)$/, "").trim() || nextGuest.trim();
+  return suffix && base ? `${base}${suffix}` : base || current;
+}
+
+function roomFree(
+  roomId: string,
+  checkIn: string,
+  checkOut: string,
+  busy: { roomId: string; checkIn: string; checkOut: string }[],
+  ignore: Set<string>,
+) {
+  if (ignore.has(roomId)) return true;
+  return !busy.some((row) => row.roomId === roomId && rangesOverlap(checkIn, checkOut, row.checkIn, row.checkOut));
+}
+
+export async function applyOpenBookingAmend(bookingId: string, draft: OpenBookingAmendDraft) {
+  const booking = await getBooking(bookingId);
+  if (!booking) throw new Error("Không tìm thấy booking");
+  const active = booking.rooms.filter((row) => isActiveSaleStatus(row.status));
+  if (!active.length) throw new Error("Booking đã đóng, không sửa");
+  const [rooms, types, busy] = await Promise.all([listRooms(), listRoomTypes(), listRoomBusyRanges()]);
+  const wantedType = draft.roomType.trim();
+  const typeName = types.find((row) => row.name.toLowerCase() === wantedType.toLowerCase())?.name || "";
+  const currentIds = new Set(active.map((row) => row.roomId));
+  const keepType = !typeName || active.every((row) => (row.room?.type || "") === typeName);
+  const keepDates = active.every(
+    (row) => roomFree(row.roomId, draft.checkIn, draft.checkOut, busy, currentIds),
+  );
+  let assigned = active.map((row) => row.roomId);
+  if (!keepType || !keepDates || draft.roomCount !== active.length) {
+    const poolType = typeName || active[0]?.room?.type || "";
+    const pool = rooms
+      .filter((room) => room.type === poolType && room.opsStatus !== "ooo")
+      .filter((room) => roomFree(room.id, draft.checkIn, draft.checkOut, busy, currentIds))
+      .sort((a, b) => a.number.localeCompare(b.number, "vi", { numeric: true }));
+    if (pool.length < draft.roomCount) throw new Error(`Không đủ phòng trống hạng ${poolType || wantedType}`);
+    assigned = pool.slice(0, draft.roomCount).map((room) => room.id);
+  }
+  const staying = assigned.slice(0, Math.min(assigned.length, active.length));
+  const extra = assigned.slice(active.length);
+  const removed = active.slice(assigned.length).map((row) => row.id);
+  const adultsEach = Math.max(1, Math.round(draft.adults / Math.max(1, staying.length + extra.length)));
+  await updateBooking(openApiActor(), booking.id, {
+    guestName: guestWithChannel(booking.guestName, draft.guestName || booking.guestName),
+    adults: draft.adults,
+    children: draft.children,
+    otaTotal: draft.otaTotal || undefined,
+    otaCommissionKind: draft.commissionKind,
+    otaCommissionValue: draft.commission,
+    removedSaleIds: removed,
+    assignments: active.slice(0, staying.length).map((row, index) => ({
+      saleId: row.id,
+      roomId: staying[index] || row.roomId,
+      checkIn: draft.checkIn,
+      checkOut: draft.checkOut,
+      breakfast: draft.breakfast,
+      adults: adultsEach,
+      children: index === 0 ? draft.children : 0,
+    })),
+  });
+  if (extra.length) {
+    const saleId = (await getBooking(booking.id))?.rooms.find((row) => isActiveSaleStatus(row.status))?.id;
+    if (!saleId) throw new Error("Không thêm được phòng");
+    await addRoomsToBooking(openApiActor(), saleId, extra);
+    const next = await getBooking(booking.id);
+    if (next) {
+      await updateBooking(openApiActor(), next.id, {
+        otaTotal: draft.otaTotal || undefined,
+        assignments: next.rooms
+          .filter((row) => isActiveSaleStatus(row.status))
+          .map((row) => ({
+            saleId: row.id,
+            roomId: row.roomId,
+            checkIn: draft.checkIn,
+            checkOut: draft.checkOut,
+            breakfast: draft.breakfast,
+          })),
+      });
+    }
+  }
+  return getOpenBooking(booking.id);
 }

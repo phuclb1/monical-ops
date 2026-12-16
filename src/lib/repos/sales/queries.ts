@@ -115,6 +115,8 @@ function toBookingView(id: string, rooms: DecoratedSale[]) {
     notes: head.notes,
     sourceEmail: head.sourceEmail || null,
     sourceEmailImage: head.sourceEmailImage || null,
+    cancelSourceEmail: head.cancelSourceEmail || null,
+    cancelSourceEmailImage: head.cancelSourceEmailImage || null,
     adults: stay.adults,
     children: stay.children,
     breakfastAdults: bookingBreakfastPax(priced).adults,
@@ -337,7 +339,7 @@ export async function findBookingRefByPmsCode(code: string) {
     .where(or(
       sql`lower(${t.roomSales.pmsCode}) = ${value.toLowerCase()}`,
       sql`instr(${t.roomSales.notes}, ${channelCodeLine(value)}) > 0`,
-      sql`${t.roomSales.guestName} LIKE ${channelNameLike(value)} ESCAPE '\\'`,
+      sql`${t.roomSales.guestName} LIKE ${`${channelNameLike(value)}%`} ESCAPE '\\'`,
     ))
     .limit(1);
   return rows[0] ? bookingKey(rows[0]) : null;

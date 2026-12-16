@@ -57,7 +57,9 @@ export function isCancelBooking(mail: Mail) {
 }
 
 export function isBookingChange(mail: Mail) {
-  return /modif(?:y|ied|ication)|amend(?:ed)?\s+booking|thay đổi đặt phòng|sửa đặt phòng|cập nhật đặt phòng/i.test(mailHead(mail));
+  return /agoda booking id\s+\d+\s*-\s*amended\b|\bamended\b|modif(?:y|ied|ication)|amend(?:ed)?\s+booking|thay đổi đặt phòng|sửa đặt phòng|cập nhật đặt phòng/i.test(
+    mailHead(mail),
+  );
 }
 
 export function isNewBooking(mail: Mail) {
@@ -70,7 +72,7 @@ export function isAgodaMail(mail: Mail) {
 }
 
 export function isBookingMail(mail: Mail) {
-  return isAgodaMail(mail) && (isNewBooking(mail) || isCancelBooking(mail));
+  return isAgodaMail(mail) && (isNewBooking(mail) || isCancelBooking(mail) || isBookingChange(mail));
 }
 
 export function extractBooking(mail: Mail): BookingDraft | null {
@@ -306,7 +308,7 @@ export async function extractBookingWithModel(mail: Mail, apiKey: string, fallba
   console.log(JSON.stringify({ model: "gpt-6-luna", ok: true, parsed: summarizeModelParse(parsed) }));
   if (parsed.isCancelBooking === true) {
     /* keep going; caller decides cancel vs new from mail kind */
-  } else if (parsed.isNewBooking === false) {
+  } else if (parsed.isNewBooking === false && !fallback) {
     return null;
   }
   const base = fallback || emptyDraft();
@@ -686,21 +688,144 @@ export async function createOpsBooking(token: string, draft: BookingDraft) {
 
 export type OpsBookingRef = { id: string; code: string };
 
+export type OpsBookingRoom = {
+  saleId: string;
+  roomNumber: string | null;
+  roomType: string | null;
+  checkIn: string;
+  checkOut: string;
+  adults: number;
+  children: number;
+  breakfast: boolean;
+};
+
+export type OpsBookingDetail = OpsBookingRef & {
+  guestName: string;
+  checkIn: string;
+  checkOut: string;
+  adults: number;
+  children: number;
+  total: number;
+  rooms: OpsBookingRoom[];
+};
+
 export async function existingOpsBooking(token: string, pmsCode: string): Promise<OpsBookingRef | null> {
+  const booking = await loadOpsBooking(token, pmsCode);
+  return booking ? { id: booking.id, code: booking.code } : null;
+}
+
+export async function loadOpsBooking(token: string, pmsCode: string): Promise<OpsBookingDetail | null> {
   if (!token || !pmsCode) return null;
   const response = await fetch(`${OPS_BASE}/api/open/bookings?pmsCode=${encodeURIComponent(pmsCode)}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!response.ok) return null;
-  const payload = (await response.json()) as { booking?: { id?: string; pmsCode?: string | null } };
-  const id = payload.booking?.id;
-  return id ? { id, code: payload.booking?.pmsCode || id } : null;
+  const payload = (await response.json()) as {
+    booking?: {
+      id?: string;
+      pmsCode?: string | null;
+      guestName?: string;
+      checkIn?: string;
+      checkOut?: string;
+      adults?: number;
+      children?: number;
+      total?: number;
+      rooms?: OpsBookingRoom[];
+    };
+  };
+  const booking = payload.booking;
+  if (!booking?.id) return null;
+  return {
+    id: booking.id,
+    code: booking.pmsCode || booking.id,
+    guestName: booking.guestName || "",
+    checkIn: booking.checkIn || "",
+    checkOut: booking.checkOut || "",
+    adults: Number(booking.adults) || 0,
+    children: Number(booking.children) || 0,
+    total: Number(booking.total) || 0,
+    rooms: booking.rooms || [],
+  };
 }
 
-export async function cancelOpsBooking(token: string, id: string): Promise<OpsBookingRef> {
+export function guestBaseName(name: string) {
+  return name.replace(/\s+-\s+\S+\s+-\s+\S+$/i, "").trim() || name.trim();
+}
+
+export function amendChanges(ops: OpsBookingDetail, draft: BookingDraft, opsType = "") {
+  const rows: string[] = [];
+  const push = (label: string, before: string, after: string) => {
+    if (before !== after) rows.push(`${label}: ${before || "—"} → ${after || "—"}`);
+  };
+  push("Khách", guestBaseName(ops.guestName), guestBaseName(draft.guestName));
+  push("Nhận", ops.checkIn, draft.checkIn);
+  push("Trả", ops.checkOut, draft.checkOut);
+  push("Người lớn", String(ops.adults || 0), String(draft.adults || 0));
+  push("Trẻ em", String(ops.children || 0), String(draft.children || 0));
+  const opsTypes = [...new Set(ops.rooms.map((row) => row.roomType || "").filter(Boolean))].join(" · ");
+  if (opsType) push("Hạng", opsTypes, opsType);
+  else if (draft.roomType) push("Hạng OTA", opsTypes, draft.roomType);
+  push("Số phòng", String(ops.rooms.length || 0), String(draft.roomCount || draft.rooms.length || 0));
+  const nextTotal = draft.otaTotal || draft.total;
+  if (nextTotal) push("Tổng", String(ops.total || 0), String(nextTotal));
+  const opsBreakfast = ops.rooms.some((row) => row.breakfast);
+  if (opsBreakfast !== Boolean(draft.breakfast)) push("Ăn sáng", opsBreakfast ? "Có" : "Không", draft.breakfast ? "Có" : "Không");
+  return rows;
+}
+
+export function amendText(draft: BookingDraft, ops: OpsBookingDetail | null, changes: string[]) {
+  if (!ops) return `Agoda sửa booking ${draft.pmsCode}. Chưa thấy booking này trên Ops, không sửa được.`;
+  const head = [`Agoda sửa booking ${draft.pmsCode}`, `Mã Ops: ${ops.code}`, `Khách: ${ops.guestName}`];
+  if (!changes.length) return [...head, "Không thấy thay đổi so với Ops."].join("\n");
+  return [...head, "Thay đổi:", ...changes.map((row) => `· ${row}`), "Bấm xác nhận để sửa booking trên Ops."].join("\n");
+}
+
+export async function amendOpsBooking(
+  token: string,
+  id: string,
+  draft: BookingDraft,
+  opsType: string,
+): Promise<OpsBookingRef> {
+  const response = await fetch(`${OPS_BASE}/api/open/bookings/${encodeURIComponent(id)}/amend`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      guestName: draft.guestName,
+      checkIn: draft.checkIn,
+      checkOut: draft.checkOut,
+      adults: draft.adults,
+      children: draft.children,
+      breakfast: draft.breakfast,
+      roomType: opsType || draft.roomType,
+      roomCount: draft.roomCount || draft.rooms.length || 1,
+      otaTotal: draft.otaTotal || draft.total,
+      commission: draft.commission,
+      commissionKind: draft.commissionKind,
+    }),
+  });
+  const payload = (await response.json().catch(() => ({}))) as {
+    ok?: boolean;
+    error?: string;
+    booking?: { id?: string; pmsCode?: string | null };
+  };
+  if (!response.ok || !payload.ok) {
+    throw new Error(payload.error || `Ops HTTP ${response.status}`);
+  }
+  return { id, code: payload.booking?.pmsCode || id };
+}
+
+export async function cancelOpsBooking(
+  token: string,
+  id: string,
+  email?: { sourceEmail?: string; sourceEmailImage?: string },
+): Promise<OpsBookingRef> {
   const response = await fetch(`${OPS_BASE}/api/open/bookings/${encodeURIComponent(id)}/cancel`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      sourceEmail: email?.sourceEmail || "",
+      sourceEmailImage: email?.sourceEmailImage || "",
+    }),
   });
   const payload = (await response.json().catch(() => ({}))) as {
     ok?: boolean;

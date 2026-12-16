@@ -88,6 +88,8 @@ CREATE TABLE IF NOT EXISTS room_sales (
   notes TEXT,
   source_email TEXT,
   source_email_image TEXT,
+  cancel_source_email TEXT,
+  cancel_source_email_image TEXT,
   refund_cash INTEGER NOT NULL DEFAULT 0,
   refund_transfer INTEGER NOT NULL DEFAULT 0,
   refund_company INTEGER NOT NULL DEFAULT 0,

@@ -2,6 +2,9 @@ import { Agent, routeAgentEmail } from "agents";
 import { createAddressBasedEmailResolver, type AgentEmail } from "agents/email";
 import PostalMime from "postal-mime";
 import {
+  amendChanges,
+  amendOpsBooking,
+  amendText,
   askText,
   bookingParseLog,
   canCancelOps,
@@ -16,9 +19,11 @@ import {
   extractBooking,
   extractBookingWithModel,
   isAgodaMail,
+  isBookingChange,
   isBookingMail,
   isCancelBooking,
   isNewBooking,
+  loadOpsBooking,
   offerRoomsText,
   pickedText,
   replyAction,
@@ -91,7 +96,15 @@ export class EmailAgent extends Agent<Env> {
     const text = plainText(parsed.text, parsed.html);
     const html = parsed.html || "";
     const mail = { subject, text };
-    const kind = !isAgodaMail(mail) ? "skip" : isCancelBooking(mail) ? "cancel" : isNewBooking(mail) ? "new" : "skip";
+    const kind = !isAgodaMail(mail)
+      ? "skip"
+      : isCancelBooking(mail)
+        ? "cancel"
+        : isBookingChange(mail)
+          ? "amend"
+          : isNewBooking(mail)
+            ? "new"
+            : "skip";
     console.log(JSON.stringify({ from: email.from, to: email.to, subject, kind }));
     if (isGmailForwardConfirm({ from: email.from, to: email.to, subject, text })) {
       if (!this.env.TELEGRAM_BOT_TOKEN || !this.deskChatIds().length) {
@@ -116,10 +129,42 @@ export class EmailAgent extends Agent<Env> {
           })
         : extracted;
       if (!draft) return;
-      console.log(JSON.stringify(bookingParseLog("cancel", draft)));
+      await this.attachSourceEmail(draft, email, subject, text, html);
+      console.log(
+        JSON.stringify({
+          ...bookingParseLog("cancel", draft),
+          sourceEmailChars: draft.sourceEmail.length,
+          sourceEmailImageChars: draft.sourceEmailImage.length,
+        }),
+      );
       const ops = await existingOpsBooking(this.env.OPS_OPEN_API_TOKEN || "", draft.pmsCode);
+      if (ops) this.saveCancelEmail(ops.id, draft);
       const buttons = ops && canCancelOps(draft) ? [[{ text: "Xác nhận huỷ", data: `x:${ops.id}` }]] : [];
       await this.fanout(cancelText(draft, ops), buttons);
+      return;
+    }
+    if (kind === "amend") {
+      const extracted = extractBooking(mail);
+      if (!extracted) return;
+      const draft = this.env.OPENAI_API_KEY
+        ? await extractBookingWithModel(mail, this.env.OPENAI_API_KEY, extracted).catch((error) => {
+            console.log(JSON.stringify({ model: "gpt-6-luna", ok: false, error: error instanceof Error ? error.message : "throw" }));
+            return extracted;
+          })
+        : extracted;
+      if (!draft) return;
+      console.log(JSON.stringify({ kind: "amend", pmsCode: draft.pmsCode, guestName: draft.guestName, checkIn: draft.checkIn, checkOut: draft.checkOut }));
+      const token = this.env.OPS_OPEN_API_TOKEN || "";
+      const ops = await loadOpsBooking(token, draft.pmsCode);
+      let opsType = "";
+      if (ops && draft.checkIn && draft.checkOut) {
+        const catalog = await roomCatalog(token, draft.checkIn, draft.checkOut);
+        opsType = catalogTypeFor(draft.roomType, catalog.types)?.type || "";
+      }
+      const changes = ops ? amendChanges(ops, draft, opsType) : [];
+      if (ops && changes.length) this.saveAmend(ops.id, draft, opsType);
+      const buttons = ops && changes.length ? [[{ text: "Xác nhận sửa", data: `e:${ops.id}` }]] : [];
+      await this.fanout(amendText(draft, ops, changes), buttons);
       return;
     }
     const extracted = extractBooking(mail);
@@ -130,13 +175,7 @@ export class EmailAgent extends Agent<Env> {
         })
       : extracted;
     if (draft) {
-      draft.sourceEmail = captureSourceEmail({ from: email.from, to: email.to, subject, text });
-      draft.sourceEmailImage = html
-        ? await screenshotEmailHtml(html, this.env as Env & { CF_ACCOUNT_ID?: string; CF_API_TOKEN?: string }).catch((error) => {
-            console.log(JSON.stringify({ screenshot: false, error: error instanceof Error ? error.message : "throw" }));
-            return "";
-          })
-        : "";
+      await this.attachSourceEmail(draft, email, subject, text, html);
       console.log(
         JSON.stringify({
           ...bookingParseLog("new", draft),
@@ -214,6 +253,11 @@ export class EmailAgent extends Agent<Env> {
     if (data.startsWith("x:")) {
       if (callback?.id) await answerCallback(this.env.TELEGRAM_BOT_TOKEN, callback.id);
       if (this.deskChatIds().includes(target)) await this.cancelOps(target, data.slice(2));
+      return;
+    }
+    if (data.startsWith("e:")) {
+      if (callback?.id) await answerCallback(this.env.TELEGRAM_BOT_TOKEN, callback.id);
+      if (this.deskChatIds().includes(target)) await this.amendOps(target, data.slice(2));
       return;
     }
     const action = data ? data.slice(0, 1) : replyAction(text);
@@ -521,6 +565,25 @@ export class EmailAgent extends Agent<Env> {
     }
   }
 
+  private async amendOps(chatId: string, opsId: string) {
+    const token = this.env.OPS_OPEN_API_TOKEN || "";
+    if (!token) {
+      await this.notify(chatId, "Chưa có token Open API của Ops, chưa sửa được booking.");
+      return;
+    }
+    const saved = this.amendDraft(opsId);
+    if (!saved) {
+      await this.notify(chatId, "Không còn bản sửa booking này. Đợi email AMENDED mới.");
+      return;
+    }
+    try {
+      const updated = await amendOpsBooking(token, opsId, saved.draft, saved.opsType);
+      await this.notify(chatId, `Đã sửa mã Ops ${updated.code} trên Ops.`);
+    } catch (error) {
+      await this.notify(chatId, `Chưa sửa được booking: ${error instanceof Error ? error.message : "lỗi Ops"}`);
+    }
+  }
+
   private async cancelOps(chatId: string, opsId: string) {
     const token = this.env.OPS_OPEN_API_TOKEN || "";
     if (!token) {
@@ -528,7 +591,7 @@ export class EmailAgent extends Agent<Env> {
       return;
     }
     try {
-      const cancelled = await cancelOpsBooking(token, opsId);
+      const cancelled = await cancelOpsBooking(token, opsId, this.cancelEmail(opsId));
       await this.notify(chatId, `Đã huỷ mã Ops ${cancelled.code} trên Ops.`);
     } catch (error) {
       await this.notify(chatId, `Chưa huỷ được booking: ${error instanceof Error ? error.message : "lỗi Ops"}`);
@@ -579,6 +642,59 @@ export class EmailAgent extends Agent<Env> {
       message_id INTEGER NOT NULL,
       PRIMARY KEY (draft_id, chat_id, message_id)
     )`;
+    this.sql`CREATE TABLE IF NOT EXISTS cancel_emails (
+      ops_id TEXT PRIMARY KEY,
+      payload TEXT NOT NULL
+    )`;
+    this.sql`CREATE TABLE IF NOT EXISTS amend_emails (
+      ops_id TEXT PRIMARY KEY,
+      payload TEXT NOT NULL
+    )`;
+  }
+
+  private async attachSourceEmail(
+    draft: BookingDraft,
+    email: AgentEmail,
+    subject: string,
+    text: string,
+    html: string,
+  ) {
+    draft.sourceEmail = captureSourceEmail({ from: email.from, to: email.to, subject, text });
+    draft.sourceEmailImage = html
+      ? await screenshotEmailHtml(html, this.env as Env & { CF_ACCOUNT_ID?: string; CF_API_TOKEN?: string }).catch((error) => {
+          console.log(JSON.stringify({ screenshot: false, error: error instanceof Error ? error.message : "throw" }));
+          return "";
+        })
+      : "";
+  }
+
+  private saveCancelEmail(opsId: string, draft: BookingDraft) {
+    this.ensureChats();
+    this.sql`INSERT OR REPLACE INTO cancel_emails (ops_id, payload) VALUES (${opsId}, ${JSON.stringify({
+      sourceEmail: draft.sourceEmail,
+      sourceEmailImage: draft.sourceEmailImage,
+    })})`;
+  }
+
+  private cancelEmail(opsId: string) {
+    this.ensureChats();
+    const row = this.sql<{ payload: string }>`SELECT payload FROM cancel_emails WHERE ops_id = ${opsId} LIMIT 1`[0];
+    if (!row) return { sourceEmail: "", sourceEmailImage: "" };
+    const parsed = JSON.parse(row.payload) as { sourceEmail?: string; sourceEmailImage?: string };
+    return { sourceEmail: parsed.sourceEmail || "", sourceEmailImage: parsed.sourceEmailImage || "" };
+  }
+
+  private saveAmend(opsId: string, draft: BookingDraft, opsType: string) {
+    this.ensureChats();
+    this.sql`INSERT OR REPLACE INTO amend_emails (ops_id, payload) VALUES (${opsId}, ${JSON.stringify({ draft, opsType })})`;
+  }
+
+  private amendDraft(opsId: string) {
+    this.ensureChats();
+    const row = this.sql<{ payload: string }>`SELECT payload FROM amend_emails WHERE ops_id = ${opsId} LIMIT 1`[0];
+    if (!row) return null;
+    const parsed = JSON.parse(row.payload) as { draft?: BookingDraft; opsType?: string };
+    return parsed.draft ? { draft: parsed.draft, opsType: parsed.opsType || "" } : null;
   }
 
   private chatIds() {

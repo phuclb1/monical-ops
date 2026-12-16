@@ -15,7 +15,7 @@ import type { SaleSource } from "@/lib/types";
 import type { SepayTransaction } from "@/lib/sepay";
 import { sendZaloToGroup } from "@/lib/zalo-client";
 import { claimZaloSchedule, loadZaloGroups, loadZaloMessages, zaloChannel, zaloMessagingEnabled } from "@/lib/zalo-session";
-import { scheduleIsDue, type ZaloMessageEvent } from "@/lib/zalo-messages";
+import { scheduleIsDue, zaloBookingImage, zaloCreatedEvent, type ZaloMessageEvent } from "@/lib/zalo-messages";
 import {
   bookingCheckinPaidReady,
   bookingEditSummary,
@@ -185,10 +185,11 @@ export async function dispatchBookingZalo(actorId: string, event: ZaloMessageEve
     checkOut: booking.checkOut,
     due: booking.due,
   });
-  const image = event === "booking_created" ? String(booking.sourceEmailImage || "").trim() : "";
+  const image = zaloBookingImage(event === "booking_created" ? zaloCreatedEvent(ota) : event, booking);
+  const wanted = event === "booking_created" ? zaloCreatedEvent(ota) : event;
   const [messages, groups] = await Promise.all([loadZaloMessages(), loadZaloGroups()]);
   for (const message of messages) {
-    if (!message.enabled || message.kind !== "trigger" || message.event !== event) continue;
+    if (!message.enabled || message.kind !== "trigger" || message.event !== wanted) continue;
     const group = groups.find((item) => item.slot === message.group);
     if (!group?.groupId) continue;
     await sendZaloToGroup(actorId, group.groupId, renderZaloTemplate(message.template, vars), image).catch((error) => {
@@ -295,32 +296,58 @@ export async function sendMessagePreview(actorId: string, messageId: string) {
         })
       : message.kind === "schedule"
         ? await scheduleVars(message.id, today)
-        : bookingZaloVars({
-          code: "TEST",
-          source: "Zalo",
-          guest: "Khách thử",
-          rooms: "P.101",
-          hang: "Deluxe",
-          invoice: true,
-          roomSubtotal: 2_000_000,
-          discount: 200_000,
-          afterDiscount: 1_800_000,
-          deposit: 500_000,
-          dueAtCheckin: 1_300_000,
-          breakfast: "Có",
-          createdBy: "Minh Quản lý",
-          editedBy: "Ngân Lễ tân",
-          approvedBy: "Minh Quản lý",
-          handledBy: "Ngân Lễ tân",
-          checkedInBy: "Ngân Lễ tân",
-          collectedBy: "Minh Quản lý",
-          cancelledBy: "Minh Quản lý",
-          collected: 1_800_000,
-          edited: "Ngày nhận phòng: 29/09/2026 → 30/09/2026",
-          checkIn: today,
-          checkOut: addDaysVN(today, 1),
-          due: 1500000,
-        });
+        : message.id === "booking-created-ota"
+          ? bookingZaloVars({
+              code: "TEST",
+              source: "Agoda",
+              guest: "YIXIN CAI - Agoda - 1810865021",
+              rooms: "P.305",
+              hang: "Deluxe",
+              invoice: false,
+              roomSubtotal: 1_148_000,
+              discount: 0,
+              afterDiscount: 1_148_000,
+              deposit: 0,
+              dueAtCheckin: 0,
+              ota: true,
+              extras: 0,
+              commission: 172_200,
+              debt: 975_800,
+              breakfast: "Có",
+              createdBy: "Monical Agent",
+              editedBy: "Monical Agent",
+              approvedBy: "Không cần duyệt",
+              edited: "",
+              checkIn: "2026-12-18",
+              checkOut: "2026-12-19",
+              due: 1_148_000,
+            })
+          : bookingZaloVars({
+              code: "TEST",
+              source: "Zalo",
+              guest: "Khách thử",
+              rooms: "P.101",
+              hang: "Deluxe",
+              invoice: true,
+              roomSubtotal: 2_000_000,
+              discount: 200_000,
+              afterDiscount: 1_800_000,
+              deposit: 500_000,
+              dueAtCheckin: 1_300_000,
+              breakfast: "Có",
+              createdBy: "Minh Quản lý",
+              editedBy: "Ngân Lễ tân",
+              approvedBy: "Minh Quản lý",
+              handledBy: "Ngân Lễ tân",
+              checkedInBy: "Ngân Lễ tân",
+              collectedBy: "Minh Quản lý",
+              cancelledBy: "Minh Quản lý",
+              collected: 1_800_000,
+              edited: "Ngày nhận phòng: 29/09/2026 → 30/09/2026",
+              checkIn: today,
+              checkOut: addDaysVN(today, 1),
+              due: 1500000,
+            });
   await sendZaloToGroup(actorId, group.groupId, renderZaloTemplate(message.template, vars));
   return { groupId: group.groupId, name: message.name };
 }
