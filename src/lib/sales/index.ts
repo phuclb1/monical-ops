@@ -68,6 +68,7 @@ export {
   occupiesNight,
   summarizeSalesNight,
   isActiveSaleStatus,
+  isSoldNightStatus,
   stayBlocksAvailability,
   billableSaleRows,
   GANTT_SALE_STATUSES,

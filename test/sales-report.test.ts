@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ACCOUNTING_NAV, homePath, isAccountingAllowedPath, isAccountingPath, MANAGER_NAV, sidebarNav } from "../src/lib/nav";
 import { datesUntil } from "../src/lib/datetime";
-import { actualCashFlowReport, cashFlowReport, filterActualCashFlow, filterCashFlowReport, invoiceRevenueReport, revenueTrend, roomPerformanceSummary, roomRevenueReport } from "../src/lib/sales-report";
+import { ganttSpan } from "../src/lib/sales";
+import { actualCashFlowReport, cashFlowReport, filterActualCashFlow, filterCashFlowReport, invoiceRevenueReport, revenueTrend, roomPerformanceSummary, roomRevenueReport, soldNightsInSpan } from "../src/lib/sales-report";
 
 function row(partial: {
   checkIn: string;
@@ -66,6 +67,27 @@ test("manager home and mobile navigation include dashboard and reports", () => {
       { href: "/expenses", label: "Chi phí" },
     ],
   });
+});
+
+test("sold room nights keep departed stays and drop no-shows", () => {
+  const days = 4;
+  const departed = ganttSpan("2026-09-01", "2026-09-04", "2026-09-01", days);
+  const noShow = ganttSpan("2026-09-02", "2026-09-05", "2026-09-01", days);
+  const reserved = ganttSpan("2026-09-03", "2026-09-05", "2026-09-01", days);
+  assert.ok(departed && noShow && reserved);
+  assert.equal(soldNightsInSpan([{ status: "departed", ...departed }], days), 3);
+  assert.equal(soldNightsInSpan([{ status: "no_show", ...noShow }], days), 0);
+  assert.equal(
+    soldNightsInSpan(
+      [
+        { status: "departed", ...departed },
+        { status: "no_show", ...noShow },
+        { status: "reserved", ...reserved },
+      ],
+      days,
+    ),
+    4,
+  );
 });
 
 test("room performance calculates occupancy, ADR and RevPAR", () => {

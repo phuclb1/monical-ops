@@ -63,7 +63,12 @@ export function stayBlocksAvailability(
   return !linked.every((sale) => CLOSED_SALE_STATUSES.has(sale.status));
 }
 
-const REVENUE_ROOM_STATUSES = new Set(["reserved", "inhouse", "departed"]);
+const SOLD_NIGHT_STATUSES = new Set(["reserved", "inhouse", "departed"]);
+const REVENUE_ROOM_STATUSES = SOLD_NIGHT_STATUSES;
+
+export function isSoldNightStatus(status: string) {
+  return SOLD_NIGHT_STATUSES.has(status);
+}
 
 /** Revenue keeps reserved, in-house, and departed rooms. Cancelled and no-show drop out while any of those remain. */
 export function billableSaleRows<T extends { status: string }>(rooms: T[]) {

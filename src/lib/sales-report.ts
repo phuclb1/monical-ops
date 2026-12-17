@@ -7,6 +7,7 @@ import {
   commissionAmount,
   isOtaDebt,
   isOtaSource,
+  isSoldNightStatus,
   nightsBetween,
   parsePaymentMethod,
   refundParts,
@@ -748,6 +749,14 @@ export function revenueTrend<T extends BookingMoney>(
       recognized: recognized.reduce((sum, row) => sum + row.total, 0),
     };
   });
+}
+
+export function soldNightsInSpan(bars: { status: string; nightStart: number; nightEnd: number }[], dayCount: number) {
+  let sold = 0;
+  for (let index = 0; index < dayCount; index += 1) {
+    if (bars.some((bar) => isSoldNightStatus(bar.status) && bar.nightStart <= index && index < bar.nightEnd)) sold += 1;
+  }
+  return sold;
 }
 
 export function roomPerformanceSummary(input: { soldNights: number; vacantNights: number; revenue: number }) {

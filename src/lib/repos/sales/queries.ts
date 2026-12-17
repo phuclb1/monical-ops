@@ -18,6 +18,7 @@ import {
   GANTT_SALE_STATUSES,
   isActiveSaleStatus,
   isGanttSaleStatus,
+  isSoldNightStatus,
   nightlyNetFromLine,
   nightsBetween,
   occupiesNight,
@@ -29,6 +30,7 @@ import {
   summarizeSalesNight,
 } from "../../sales";
 import { CONTROL_FROM } from "../../control-issues";
+import { soldNightsInSpan } from "../../sales-report";
 import { extraAmount } from "../../extras";
 import { ACTIVE_SALE_STATUSES } from "../../types";
 import { listRooms, listRoomTypes } from "../rooms";
@@ -506,15 +508,20 @@ export async function salesGantt(from: string, toExclusive: string) {
         .sort((a, b) => a.start - b.start);
       return { room, bars };
     });
-  const live = active.filter((sale) => isActiveSaleStatus(sale.status));
-  const lineById = quoteLinesBySaleId(live);
+  const lineById = quoteLinesBySaleId(active.filter((sale) => isSoldNightStatus(sale.status)));
   let soldNights = 0;
   let revenue = 0;
-  for (const date of days) {
-    for (const sale of live) {
-      if (!occupiesNight(sale.checkIn, sale.checkOut, date)) continue;
-      soldNights += 1;
-      revenue += nightlyNetFromLine(lineById.get(sale.id));
+  for (const row of rows) {
+    if (row.room.opsStatus === "ooo") continue;
+    soldNights += soldNightsInSpan(
+      row.bars.map((bar) => ({ status: bar.sale.status, nightStart: bar.nightStart, nightEnd: bar.nightEnd })),
+      days.length,
+    );
+    for (let index = 0; index < days.length; index += 1) {
+      const bar = row.bars.find(
+        (item) => isSoldNightStatus(item.sale.status) && item.nightStart <= index && index < item.nightEnd,
+      );
+      if (bar) revenue += nightlyNetFromLine(lineById.get(bar.sale.id));
     }
   }
   const ooo = rows.filter((row) => row.room.opsStatus === "ooo").length;

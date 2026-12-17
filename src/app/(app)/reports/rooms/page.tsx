@@ -6,8 +6,8 @@ import { Card, Chip, Empty, Stat } from "@/components/ui";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { salesGantt } from "@/lib/repos";
-import { formatVnd } from "@/lib/sales";
-import { parsePeriodQuery, roomPerformanceSummary } from "@/lib/sales-report";
+import { formatVnd, isSoldNightStatus } from "@/lib/sales";
+import { parsePeriodQuery, roomPerformanceSummary, soldNightsInSpan } from "@/lib/sales-report";
 
 function percent(value: number, total: number) {
   return total > 0 ? `${((value / total) * 100).toFixed(1)}%` : "0%";
@@ -15,12 +15,6 @@ function percent(value: number, total: number) {
 
 function formatChartPercent(value: number) {
   return `${value.toFixed(1)}%`;
-}
-
-function soldNightsForRoom(bars: { nightStart: number; nightEnd: number }[], dayCount: number) {
-  return Array.from({ length: dayCount }, (_, index) =>
-    bars.some((bar) => bar.nightStart <= index && bar.nightEnd > index),
-  ).filter(Boolean).length;
 }
 
 export default async function RoomPerformancePage({
@@ -38,8 +32,13 @@ export default async function RoomPerformancePage({
   const performance = roomPerformanceSummary(report);
   const roomRows = report.rows
     .map(({ room, bars }) => {
-      const sold = soldNightsForRoom(bars, report.days.length);
       const available = room.opsStatus === "ooo" ? 0 : report.days.length;
+      const sold = available
+        ? soldNightsInSpan(
+            bars.map((bar) => ({ status: bar.sale.status, nightStart: bar.nightStart, nightEnd: bar.nightEnd })),
+            report.days.length,
+          )
+        : 0;
       return { room, sold, available, occupancy: available > 0 ? sold / available : 0 };
     })
     .sort((a, b) => b.occupancy - a.occupancy || a.room.number.localeCompare(b.room.number));
@@ -51,7 +50,8 @@ export default async function RoomPerformancePage({
     bucket.available += report.sellable;
     bucket.sold += report.rows.filter(
       ({ room, bars }) =>
-        room.opsStatus !== "ooo" && bars.some((bar) => bar.nightStart <= index && bar.nightEnd > index),
+        room.opsStatus !== "ooo" &&
+        bars.some((bar) => isSoldNightStatus(bar.sale.status) && bar.nightStart <= index && index < bar.nightEnd),
     ).length;
     trendBuckets.set(key, bucket);
   }
